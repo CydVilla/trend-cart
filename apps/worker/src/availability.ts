@@ -82,9 +82,9 @@ export type ReplyOffer = {
  * tested against real responses.
  *
  * Relevance FIRST: only listings whose title is verifiably the product we
- * searched for (productMatchConfidence ≥ minMatch) are eligible. Then a real
- * Amazon-sold discount wins, then Amazon as the seller, then Amazon's own
- * relevance order. Sorting by discount alone (the original version) turned
+ * searched for (productMatchConfidence ≥ minMatch) are eligible. The closest
+ * match wins; among equally close ones a real Amazon-sold discount, then
+ * Amazon as the seller, then Amazon's own relevance order. Sorting by discount alone (the original version) turned
  * "stellar blade ps5 disc" into Like a Dragon at 79% off (2026-11-30).
  */
 export function pickBestOffer(
@@ -107,6 +107,7 @@ export function pickBestOffer(
     });
   candidates.sort(
     (a, b) =>
+      b.match - a.match ||
       b.savingPercent - a.savingPercent ||
       Number(b.item.soldByAmazon) - Number(a.item.soldByAmazon) ||
       a.rank - b.rank,
