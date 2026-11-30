@@ -459,22 +459,28 @@ export function validateCuratedLead(
   return null;
 }
 
+/** " (via Wario64)", or nothing: curator credit is off by operator choice
+ *  (2026-11-30), so callers pass null; the label path stays for re-enabling. */
+function viaClause(sourceLabel: string | null): string {
+  return sourceLabel ? ` (via ${sourceLabel})` : "";
+}
+
 /** Room left for the lead once attribution, anchor, and #ad are appended. */
-export function curatedLeadBudget(sourceLabel: string, kind: CuratedDealKind, maxLength: number): number {
-  return maxLength - [...` (via ${sourceLabel}) — ${CURATED_ANCHORS[kind]} #ad`].length;
+export function curatedLeadBudget(sourceLabel: string | null, kind: CuratedDealKind, maxLength: number): number {
+  return maxLength - [...`${viaClause(sourceLabel)} — ${CURATED_ANCHORS[kind]} #ad`].length;
 }
 
 /** Final post text. Null when it can't pass the shared deal-text validator. */
 export function composeCuratedDeal(input: {
   lead: string;
   kind: CuratedDealKind;
-  sourceLabel: string;
+  sourceLabel: string | null;
   linkUrl: string;
   maxLength: number;
 }): { text: string; anchor: string } | null {
   const anchor = CURATED_ANCHORS[input.kind];
   const lead = input.lead.trim().replace(/[\s.!,;:—–-]+$/g, "");
   if (!lead || hasPriceClaim(lead)) return null;
-  const text = `${lead} (via ${input.sourceLabel}) — ${anchor} #ad`;
+  const text = `${lead}${viaClause(input.sourceLabel)} — ${anchor} #ad`;
   return validateDealText(text, input.linkUrl, input.maxLength, anchor).ok ? { text, anchor } : null;
 }

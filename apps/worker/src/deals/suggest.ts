@@ -38,7 +38,6 @@ import {
   composeCuratedDeal,
   curatedFeedItem,
   curatedLeadBudget,
-  curatorLabel,
   extractCuratedProduct,
   fetchCuratorPosts,
   resolveAmazonLink,
@@ -496,13 +495,13 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
    * Attribution, anchor, and #ad are always appended in code.
    */
   async function composeCurated(
-    sourceName: string,
     asin: string,
     lane: HighConversionLane,
     meta: CuratedMeta,
     linkUrl: string,
   ): Promise<{ text: string; anchor: string; copy: JsonRecord } | null> {
-    const sourceLabel = curatorLabel(sourceName);
+    // No curator credit in the post (operator choice, 2026-11-30).
+    const sourceLabel = null;
     const maxLength = config.deals.postMaxLength;
     const budget = curatedLeadBudget(sourceLabel, meta.kind, maxLength);
     let note: string | null = null;
@@ -1349,17 +1348,15 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
             priceAsOf: now,
             linkUrl,
             maxLength: config.deals.postMaxLength,
-            via:
-              channel.name === "curated"
-                ? curatorLabel(candidate.source.name)
-                : attributionLabel(candidate.source.name),
+            // Curator posts carry no credit; RSS keeps its source.
+            via: channel.name === "curated" ? null : attributionLabel(candidate.source.name),
           })
         : null;
       const postedPrice = pricedCopy ? apiVerified!.price : null;
       const composed = pricedCopy
         ? pricedCopy
         : curatedMeta
-        ? await composeCurated(candidate.source.name, candidate.asin, meta.lane, curatedMeta, linkUrl)
+        ? await composeCurated(candidate.asin, meta.lane, curatedMeta, linkUrl)
         : browseCheck
           ? composeBrowseDeal({
               listingTitle: candidate.title,
@@ -1368,7 +1365,7 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
               priceAsOf: now,
               linkUrl,
               maxLength: config.deals.postMaxLength,
-              via: curatorEbay ? curatorLabel(candidate.source.name) : null,
+              via: null, // no curator credit (operator choice, 2026-11-30)
             })
           : channel.name === "ebay"
           ? composeEbayDeal({
