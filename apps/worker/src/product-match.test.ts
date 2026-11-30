@@ -57,3 +57,32 @@ test("no title cannot be verified, so it never counts as a match", () => {
 test("stopwords alone can't manufacture a match", () => {
   assert.equal(productMatchConfidence("the a of for", "Completely Unrelated Item"), 0);
 });
+
+// Real Creators API results from 2026-11-30 for past reply queries.
+test("platform abbreviations and format words match the spelled-out title", () => {
+  for (const [query, title] of [
+    ["stellar blade ps5 disc", "Stellar Blade - PlayStation 5"],
+    ["grand theft auto v ps5", "Grand Theft Auto V - PlayStation 5"],
+    ["ghost of yotei ps5", "Ghost of Yōtei Standard Edition - PlayStation 5"],
+    ["animal crossing new horizons nintendo switch", "Animal Crossing: New Horizons - Nintendo Switch"],
+    ["burr coffee grinder", "OXO Brew Conical Burr Electric Coffee Bean Grinder - 12 Oz, Silver"],
+  ] as const) {
+    const score = productMatchConfidence(query, title);
+    assert.ok(score >= 80, `${query} → ${title}: got ${score}`);
+  }
+});
+
+test("a different game on the same platform is not a match", () => {
+  // The 2026-11-30 bug: the biggest discount won, whatever it was.
+  const score = productMatchConfidence(
+    "stellar blade ps5 disc",
+    "Like a Dragon: Infinite Wealth - PlayStation 5",
+  );
+  assert.ok(score < 60, `expected a miss, got ${score}`);
+});
+
+test("a disc query does not match a download code", () => {
+  const score = productMatchConfidence("stellar blade ps5 disc", "Stellar Blade PS5 - Digital Code");
+  assert.ok(score <= 35, `expected format veto, got ${score}`);
+  assert.ok(productMatchConfidence("stellar blade ps5", "Stellar Blade PS5 - Digital Code") >= 80);
+});

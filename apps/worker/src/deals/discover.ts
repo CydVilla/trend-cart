@@ -172,9 +172,13 @@ export function createDealDiscoverer(stats: DealDiscoverStats): DealDiscoverer {
       },
     });
     if (queuedToday >= config.deals.maxPostsPerDay) return skip("daily_cap");
+    // Feed finds only. RSS posts share DealSource.DISCOVERED but carry no
+    // feedId; counting them here let ~12 RSS posts a day exhaust this budget,
+    // so feeds queued nothing (found 835, queued 0 — 2026-11-30).
     const discoveredToday = await prisma.dealPost.count({
       where: {
         source: DealSource.DISCOVERED,
+        feedId: { not: null },
         status: { in: activeStatuses },
         createdAt: { gte: dayAgo },
       },

@@ -14,6 +14,7 @@ const item = (over: Partial<CatalogItem>): CatalogItem => ({
   currency: "USD",
   reviewCount: null,
   reviewRating: null,
+  soldByAmazon: true,
   ...over,
 });
 const listing = { asin: "B0TEST0001", title: "SAROS (PS5)" };
