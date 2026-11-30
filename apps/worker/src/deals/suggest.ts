@@ -30,6 +30,7 @@ import {
   type LlmClient,
 } from "@trendcart/shared";
 import { config } from "../config.js";
+import { CatalogAuthError, createCatalogClient, type CatalogClient } from "../creators-api.js";
 import { dealVerdictPasses, factCheckDealListing } from "../factcheck.js";
 import { getOperatorFlags } from "../heartbeat.js";
 import { llmBillingBlocked, noteLlmBillingBlocked, noteLlmCallSucceeded } from "../llm-health.js";
@@ -54,6 +55,7 @@ import {
   createEbayBrowseClient,
   type BrowseCheck,
 } from "./ebay-browse.js";
+import { classifyAmazonItem, composeAmazonPricedDeal, type AmazonCheck } from "./amazon-check.js";
 import { composeEbayDeal, ebayDealTitle, ebayFeedItem, type EbayItem } from "./ebay.js";
 import {
   HIGH_CONVERSION_LANES,
@@ -364,6 +366,26 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
   const resolvedEbayLinks = new Map<string, string | null>();
   /** Curator posts already judged without a ledger row (no ASIN to key it). */
   const settledPosts = new Map<string, true>();
+
+  /** Creators API client for RSS/curator Amazon deals; null = no keys/dead. */
+  let amazonCatalog: CatalogClient | null | undefined;
+  /** Ask Amazon whether this exact ASIN is orderable new, and at what price.
+   *  "unknown" on any failure, so the web-search verifier takes over. */
+  async function checkOnAmazon(asin: string, marketplace: string): Promise<AmazonCheck> {
+    if (marketplace !== config.creatorsApi.marketplace) return { status: "unknown" };
+    if (amazonCatalog === undefined) amazonCatalog = createCatalogClient();
+    if (!amazonCatalog) return { status: "unknown" };
+    try {
+      const items = await amazonCatalog.getItemsByAsin([asin]);
+      return classifyAmazonItem(asin, items.get(asin));
+    } catch (error) {
+      if (error instanceof CatalogAuthError) amazonCatalog = null;
+      console.warn(
+        `[rssDeal] Amazon API check failed for ${asin}, using web search: ${error instanceof Error ? error.message : error}`,
+      );
+      return { status: "unknown" };
+    }
+  }
 
   function skip(reason: string): void {
     stats.skipped[reason] = (stats.skipped[reason] ?? 0) + 1;
@@ -1182,6 +1204,20 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
           ? `eb${randomBytes(11).toString("hex")}`
           : null;
       let browseCheck: Extract<BrowseCheck, { status: "ok" }> | null = null;
+      // Amazon channels ask the Creators API first: it is free, authoritative
+      // on "orderable new", and can attest a price. Only "unknown" falls
+      // through to the paid web-search verifier below.
+      const amazonCheck =
+        !config.llm.useFake && (channel.name === "rss" || channel.name === "curated")
+          ? await checkOnAmazon(candidate.asin, candidate.marketplace)
+          : null;
+      if (amazonCheck?.status === "unavailable") {
+        await dismissCandidate(candidate.id, candidate.gateVerdict, "amazon_api_unavailable", {
+          detail: amazonCheck.reason,
+        });
+        continue;
+      }
+      const apiVerified = amazonCheck?.status === "ok" ? amazonCheck : null;
       if (config.llm.useFake) {
         verdict = {
           accurate: true,
@@ -1243,6 +1279,17 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
           checkedAt: now.toISOString(),
         };
         verifiedAt = new Date();
+      } else if (apiVerified) {
+        verdict = {
+          mode: "api-verified",
+          asin: candidate.asin,
+          orderableNew: true,
+          soldByAmazon: apiVerified.soldByAmazon,
+          price: apiVerified.price,
+          checkedAt: now.toISOString(),
+          summary: "Creators API: exact ASIN sold new and in stock",
+        };
+        verifiedAt = new Date();
       } else if (channel.name === "curated") {
         const outcome = await verifyCurated({
           title: curatedMeta!.productTitle,
@@ -1293,7 +1340,25 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
               canonicalAmazonUrl(candidate.asin, candidate.marketplace),
               config.site.affiliateTags[dealChannel(channel.dealSource, null)],
             );
-      const composed = curatedMeta
+      // An Amazon-sold markdown is attested by Amazon itself, so the post may
+      // print it; everything else keeps the channel's price-free copy.
+      const pricedCopy = apiVerified?.price
+        ? composeAmazonPricedDeal({
+            listingTitle: apiVerified.title ?? curatedMeta?.productTitle ?? cleanDealTitle(candidate.title),
+            price: apiVerified.price,
+            priceAsOf: now,
+            linkUrl,
+            maxLength: config.deals.postMaxLength,
+            via:
+              channel.name === "curated"
+                ? curatorLabel(candidate.source.name)
+                : attributionLabel(candidate.source.name),
+          })
+        : null;
+      const postedPrice = pricedCopy ? apiVerified!.price : null;
+      const composed = pricedCopy
+        ? pricedCopy
+        : curatedMeta
         ? await composeCurated(candidate.source.name, candidate.asin, meta.lane, curatedMeta, linkUrl)
         : browseCheck
           ? composeBrowseDeal({
@@ -1418,6 +1483,7 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
                   marketplace: candidate.marketplace,
                   productUrl: canonicalListingUrl(candidate.asin, candidate.marketplace),
                   title:
+                    (apiVerified?.title ? shortenAmazonTitle(apiVerified.title, 120) : null) ??
                     curatedMeta?.productTitle ??
                     (browseCheck ? shortenAmazonTitle(candidate.title, 120) : null) ??
                     (channel.name === "ebay" ? ebayDealTitle(candidate.title) : null) ??
@@ -1427,7 +1493,16 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
                   origin: ListingOrigin.DISCOVERED,
                   armState: DealArmState.DISARMED,
                   lastCheckedAt: now,
-                  source: channel.name === "ebay" ? "SOURCE_ATTESTED" : "WEB_VERIFIED",
+                  ...(apiVerified?.imageUrl ? { imageUrl: apiVerified.imageUrl } : {}),
+                  ...(postedPrice
+                    ? {
+                        fullPriceCents: postedPrice.wasPriceCents,
+                        lastPriceCents: postedPrice.priceCents,
+                        lastPriceAsOf: now,
+                      }
+                    : {}),
+                  source:
+                    channel.name === "ebay" ? "SOURCE_ATTESTED" : apiVerified ? "PAAPI" : "WEB_VERIFIED",
                 },
                 select: { id: true, isActive: true, lastPostedAt: true },
               });
@@ -1442,8 +1517,10 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
                 status,
                 // Feed/curator prices stay exclusively in DealSuggestion.
                 // Zeroes make it structurally impossible for the poster to
-                // render a price. Only eBay's API re-read supplies a real one.
-                salePriceCents: browseCheck?.priceCents ?? 0,
+                // render a price. Only an API re-read supplies a real one:
+                // eBay Browse, or the Creators API for an Amazon-sold markdown.
+                salePriceCents: browseCheck?.priceCents ?? postedPrice?.priceCents ?? 0,
+                wasPriceCents: postedPrice?.wasPriceCents ?? null,
                 targetPriceCents: 0,
                 currency: "USD",
                 priceAsOf: now,
