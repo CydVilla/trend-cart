@@ -8,7 +8,7 @@
   // merely over-exported (referenced within their own module).
   "ignoreExportsUsedInFile": true,
   "workspaces": {
-    // scripts/*.ts are operator CLIs: calibrate + export-training-data run
+    // scripts/*.ts are operator CLIs: calibrate, learning-report + export-training-data run
     // via package.json scripts, threshold-sweep is a manual analysis CLI,
     // post-intro is rerunnable to update the pinned profile intro, queue-deal
     // is the manual deal-post CLI.

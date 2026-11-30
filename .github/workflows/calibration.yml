@@ -7,6 +7,14 @@ name: Weekly calibration
 #
 # Secrets required: DATABASE_URL (Heroku Postgres — re-set it if Heroku
 # rotates credentials), ANTHROPIC_API_KEY. Cost: ~40 Haiku calls (~$0.15).
+#
+# The same job also files the weekly learning report (scripts/learning-report.ts:
+# this week vs last, no LLM) as its own rolling issue labelled `learning-report`.
+# It runs AFTER calibration and can neither block nor fail it.
+#
+# Every `| tee` step uses `shell: bash` (bash -eo pipefail), so a failed
+# script fails its step instead of tee's exit code hiding it, and each filing
+# step refuses to file or close anything when the report file is empty.
 
 on:
   schedule:
@@ -20,7 +28,8 @@ permissions:
 jobs:
   calibrate:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Setup (~3) + calibration 12 + filing 2 + learning report 2 + filing 1, with slack.
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v7
 
@@ -35,9 +44,13 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Generate Prisma client
+        id: prisma
         run: pnpm --filter @trendcart/db exec prisma generate
 
       - name: Run calibration
+        id: calibrate
+        shell: bash
+        timeout-minutes: 12
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -50,15 +63,64 @@ jobs:
         # One open report at a time: the new one supersedes last week's, so
         # unread reports don't pile up (11 had by 2026-10). Agreement history
         # lives in BotMemory("calibration") and each report's "previous run".
+        # Runs only when calibration succeeded (default success()); a failed
+        # calibration fails the job and leaves last week's issue open.
+        shell: bash
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ ! -s calibration-report.md ]; then
+            echo "::error::calibration-report.md is empty; not filing or closing any issue."
+            exit 1
+          fi
           gh label create calibration --color C5DEF5 \
             --description "Weekly classifier calibration report" 2>/dev/null || true
           TITLE="Calibration report — $(date -u +%Y-%m-%d)"
           NEW_URL=$(gh issue create --title "$TITLE" --body-file calibration-report.md --label calibration)
           NEW_NUM="${NEW_URL##*/}"
           gh issue list --label calibration --state open --json number --jq '.[].number' \
+            | while read -r n; do
+                [ "$n" = "$NEW_NUM" ] && continue
+                gh issue close "$n" --comment "Superseded by #$NEW_NUM." || true
+              done
+
+      # ── Weekly learning report (no LLM, DATABASE_URL only) ──────────────
+      # After calibration, so it can't starve it; runs even when calibration
+      # failed (setup must have succeeded). continue-on-error keeps its
+      # failure from failing the job. Its only DB write is
+      # BotMemory("learning-report"), skipped on a same-week re-run.
+      - name: Run learning report
+        id: learning
+        if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
+        continue-on-error: true
+        shell: bash
+        timeout-minutes: 2
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # Small pool: the web and worker dynos share essential-0's 20 connections.
+          DATABASE_CONNECTION_LIMIT: "2"
+        run: pnpm --filter @trendcart/worker --silent learning-report | tee learning-report.md
+
+      - name: File the learning report as an issue
+        # Same rolling pattern as calibration, under its own label.
+        if: ${{ !cancelled() && steps.learning.outcome == 'success' }}
+        continue-on-error: true
+        shell: bash
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -s learning-report.md ]; then
+            echo "::error::learning-report.md is empty; not filing or closing any issue."
+            exit 1
+          fi
+          gh label create learning-report --color D4C5F9 \
+            --description "Weekly learning report (week-over-week metrics)" 2>/dev/null || true
+          TITLE="Learning report — $(date -u +%Y-%m-%d)"
+          NEW_URL=$(gh issue create --title "$TITLE" --body-file learning-report.md --label learning-report)
+          NEW_NUM="${NEW_URL##*/}"
+          gh issue list --label learning-report --state open --json number --jq '.[].number' \
             | while read -r n; do
                 [ "$n" = "$NEW_NUM" ] && continue
                 gh issue close "$n" --comment "Superseded by #$NEW_NUM." || true

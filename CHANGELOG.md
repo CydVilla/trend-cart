@@ -3,6 +3,29 @@
 Notable changes to TrendCart. Dates are deploy dates; the bot went live on
 2026-07-03. Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
+## Unreleased — weekly learning report
+
+### Added
+- **Weekly learning report.** The Monday calibration job now also runs
+  `pnpm --filter @trendcart/worker learning-report` and files the result as a
+  rolling issue labelled `learning-report`. It compares the last 7 days with
+  the 7 before: lessons lines added/removed (counts only, never the text),
+  fact-check auto-reject rate, escalation rate, replies posted with average
+  likes/reposts/replies, human clicks per reply, your 👍/👎 counts, deal posts
+  and lane boosts, and Associates items ordered (for a partly uploaded week,
+  the covered days' count with a coverage note and no trend). No LLM. Trends
+  under 5 items a side read "too little data". Its only write is its own
+  `BotMemory("learning-report")` row, kept as is on a same-week re-run (unless
+  `--force`) so a failed filing doesn't replace last week's baseline;
+  reflection is unchanged. It runs after calibration and can't block or fail it.
+
+### Fixed
+- **A failed calibration now fails the Monday job.** The `| tee` steps run
+  under `shell: bash` (pipefail), so the script's exit code is no longer
+  masked by `tee`, and the issue-filing steps refuse to file or close anything
+  when the report file is empty. Before, a failed run filed an empty issue and
+  closed last week's real one while the job stayed green.
+
 ## Unreleased — curator eBay links
 
 ### Added
