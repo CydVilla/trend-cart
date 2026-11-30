@@ -82,3 +82,17 @@ test("unavailable or unpriced listings are skipped", () => {
   );
   assert.equal(offer, null);
 });
+
+test("the closest match beats a discounted near-match", () => {
+  const offer = pickBestOffer(
+    "grand theft auto v ps5",
+    [
+      item({ asin: "B0H6K928WL", title: "Grand Theft Auto VI - PlayStation 5 (Code in Box)", priceCents: 7999 }),
+      item({ asin: "B0TRILOGY1", title: "Grand Theft Auto V Premium Edition PS5 Bundle Pack", priceCents: 1999, wasPriceCents: 3999 }),
+      item({ asin: "B0GTA5PS51", title: "Take 2 Interactive Grand Theft Auto 5 (PS5)", priceCents: 2480, soldByAmazon: false }),
+    ],
+    MIN_MATCH,
+  );
+  assert.notEqual(offer?.asin, "B0H6K928WL", "never the sequel");
+  assert.ok(offer && offer.matchConfidence >= MIN_MATCH);
+});
