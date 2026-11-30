@@ -375,7 +375,10 @@ Live-era additions (bot went live 2026-07-03; see CHANGELOG + ADRs 0009–0016):
 - [x] Multimodal evaluation: image thumbnails as vision input, top replies
       as conversation context, purchasability-aware link confidence
 - [x] Learning measurement: weekly calibration vs the operator's own labels
-      (GitHub Actions → issue) + gate-threshold sweep harness
+      (GitHub Actions → issue) + gate-threshold sweep harness, plus a
+      weekly learning report in the same job (`learning-report`: this week
+      vs last on lessons churn, rejects, escalations, engagement, clicks;
+      no LLM)
 - [x] Timeliness funnel: discovery/eval age caps, freshest-first reply
       queue, pre-LLM doom gates
 - [x] Growth loop: daily trending-radar post, per-post click tracking
