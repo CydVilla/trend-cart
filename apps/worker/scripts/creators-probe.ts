@@ -36,8 +36,9 @@ import {
   createCatalogClient,
 } from "../src/creators-api.js";
 
-/** Zelda: Tears of the Kingdom — stable, always in catalog, always in stock. */
-const DEFAULT_ASINS = ["B0BXQGCYQ7"];
+/** LEGO Up House 43217: confirmed live, Amazon-sold, in stock on 2026-11-30.
+ *  (Zelda: TotK, B0BXQGCYQ7, stopped returning data.) */
+const DEFAULT_ASINS = ["B0D5JZDKXB"];
 
 async function main(): Promise<number> {
   const asins = process.argv.slice(2).filter((a) => /^[A-Z0-9]{10}$/i.test(a));

@@ -3,7 +3,6 @@ import {
   amazonSearchUrl,
   canonicalAmazonUrl,
   composeReplyPriceSuffix,
-  productMatchConfidence,
   searchAnchor,
   withAffiliateTag,
   type GenerateReplyInput,
@@ -399,20 +398,10 @@ async function chooseLink(evaluation: CandidateEvaluation, post: Post): Promise<
         );
         return null;
       }
-      // Is this listing actually the product we meant? A search page tolerates
-      // a near miss; a direct link asserts it. Low scores still reply — they
-      // just never post unreviewed (see statusFor).
-      const matchConfidence = productMatchConfidence(
-        evaluation.recommendedSearchQuery,
-        offer.title,
-      );
-      if (matchConfidence < config.bot.minProductMatch) {
-        console.log(
-          `[reply] resolved "${evaluation.recommendedSearchQuery}" to ${offer.asin} ` +
-            `("${offer.title ?? "no title"}") at match ${matchConfidence} < ` +
-            `${config.bot.minProductMatch} — escalating to manual approval`,
-        );
-      }
+      // findBestOffer only returns listings that verifiably ARE the product
+      // searched for (match ≥ REPLY_MIN_PRODUCT_MATCH), so a resolved offer is
+      // always trusted on that axis; statusFor still re-checks the score.
+      const matchConfidence = offer.matchConfidence;
       return {
         kind: "product",
         url: withAffiliateTag(
@@ -574,7 +563,9 @@ export async function generateDueReplies(llm: LlmClient, stats: ReplyStats): Pro
     // exists the price clause rides after the anchor, so its length has to
     // come out of the model's budget too — otherwise every priced reply
     // overshoots and burns the retry.
-    const priceSuffix = link.offer
+    // Only Amazon-sold offers show a price: a third-party price can be a
+    // scalper's (a $1,088 Xbox on 2026-11-30), and stating it reads as ours.
+    const priceSuffix = link.offer?.soldByAmazon
       ? composeReplyPriceSuffix({
           priceCents: link.offer.priceCents,
           wasPriceCents: link.offer.wasPriceCents,

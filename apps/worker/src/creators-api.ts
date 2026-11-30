@@ -68,6 +68,10 @@ export type CatalogItem = {
   currency: string | null;
   reviewCount: number | null;
   reviewRating: number | null;
+  /** The offer is sold by Amazon itself. Third-party strikethroughs are often
+   *  inflated and third-party prices can be scalper prices, so only these
+   *  offers may claim a discount or show a price in a reply. */
+  soldByAmazon: boolean;
 };
 
 /** One deal-feed search — mirrors the searchItems request surface we use. */
@@ -180,6 +184,7 @@ function mapItem(it: Record<string, unknown>): CatalogItem {
     // feed gates stand down rather than silently rejecting everything.
     reviewCount: item.customerReviews?.count ?? null,
     reviewRating: item.customerReviews?.starRating?.value ?? null,
+    soldByAmazon: isAmazonMerchant(it),
   };
 }
 

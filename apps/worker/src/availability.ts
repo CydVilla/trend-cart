@@ -1,4 +1,11 @@
-import { createCatalogClient, CatalogAuthError, type CatalogClient } from "./creators-api.js";
+import { productMatchConfidence } from "@trendcart/shared";
+import { config } from "./config.js";
+import {
+  createCatalogClient,
+  CatalogAuthError,
+  type CatalogClient,
+  type CatalogItem,
+} from "./creators-api.js";
 
 /**
  * Real-time orderability check for reply search links, behind PA-API keys.
@@ -60,17 +67,71 @@ export type ReplyOffer = {
   title: string | null;
   priceCents: number;
   wasPriceCents: number | null;
-  /** Whole-percent discount vs the strikethrough, 0 when not discounted. */
+  /** Whole-percent discount vs the strikethrough, 0 when not discounted or
+   *  when a third party sells it (their strikethroughs aren't trusted). */
   savingPercent: number;
   priceAsOf: Date;
+  /** Sold by Amazon itself. Only then may a reply show the price. */
+  soldByAmazon: boolean;
+  /** productMatchConfidence(query, title), already ≥ the match floor. */
+  matchConfidence: number;
 };
+
+/**
+ * Pick the reply's offer from one page of search results. Pure, so it can be
+ * tested against real responses.
+ *
+ * Relevance FIRST: only listings whose title is verifiably the product we
+ * searched for (productMatchConfidence ≥ minMatch) are eligible. Then a real
+ * Amazon-sold discount wins, then Amazon as the seller, then Amazon's own
+ * relevance order. Sorting by discount alone (the original version) turned
+ * "stellar blade ps5 disc" into Like a Dragon at 79% off (2026-11-30).
+ */
+export function pickBestOffer(
+  query: string,
+  items: CatalogItem[],
+  minMatch: number,
+  now: Date = new Date(),
+): ReplyOffer | null {
+  const candidates = items
+    .map((item, rank) => ({ item, rank, match: productMatchConfidence(query, item.title) }))
+    .filter(({ item, match }) => item.available && item.priceCents != null && match >= minMatch)
+    .map((c) => {
+      const price = c.item.priceCents as number;
+      const was = c.item.wasPriceCents;
+      const savingPercent =
+        c.item.soldByAmazon && was != null && was > price
+          ? Math.round(((was - price) / was) * 100)
+          : 0;
+      return { ...c, price, savingPercent };
+    });
+  candidates.sort(
+    (a, b) =>
+      b.savingPercent - a.savingPercent ||
+      Number(b.item.soldByAmazon) - Number(a.item.soldByAmazon) ||
+      a.rank - b.rank,
+  );
+  const best = candidates[0];
+  if (!best) return null;
+  return {
+    asin: best.item.asin,
+    title: best.item.title,
+    priceCents: best.price,
+    wasPriceCents: best.item.soldByAmazon ? best.item.wasPriceCents : null,
+    savingPercent: best.savingPercent,
+    priceAsOf: now,
+    soldByAmazon: best.item.soldByAmazon,
+    matchConfidence: best.match,
+  };
+}
 
 /**
  * Resolve a reply's search query to a concrete, orderable offer — the ASIN,
  * its live price, and whether it is actually discounted.
  *
  * `null` means "no answer", NOT "not on sale": no credentials, an API error,
- * eligibility still pending, or nothing orderable. The caller must treat null
+ * eligibility still pending, nothing orderable, or nothing that is
+ * verifiably the product searched for. The caller must treat null
  * as unknown and fall back to its pre-price behaviour — a hard sale gate on a
  * null would silence the bot for as long as Amazon's API is dark.
  *
@@ -91,29 +152,11 @@ export async function findBestOffer(query: string): Promise<ReplyOffer | null> {
       amazonOnly: false,
       itemPage: 1,
     });
-    const orderable = items.filter((item) => item.available && item.priceCents != null);
-    if (orderable.length === 0) return null;
-
-    const scored = orderable.map((item) => {
-      const price = item.priceCents as number;
-      const was = item.wasPriceCents;
-      const savingPercent =
-        was != null && was > price ? Math.round(((was - price) / was) * 100) : 0;
-      return { item, price, was, savingPercent };
-    });
-    // Prefer a genuine discount; ties (and an all-full-price set) fall back to
-    // Amazon's own relevance order, which the search already sorted.
-    scored.sort((a, b) => b.savingPercent - a.savingPercent);
-    const best = scored[0];
-    if (!best) return null;
-    return {
-      asin: best.item.asin,
-      title: best.item.title,
-      priceCents: best.price,
-      wasPriceCents: best.was,
-      savingPercent: best.savingPercent,
-      priceAsOf: new Date(),
-    };
+    const offer = pickBestOffer(query, items, config.bot.minProductMatch);
+    if (!offer && items.length > 0) {
+      console.log(`[availability] no listing for "${query}" matched well enough — using a search link`);
+    }
+    return offer;
   } catch (error) {
     if (error instanceof CatalogAuthError) {
       authDead = true;
