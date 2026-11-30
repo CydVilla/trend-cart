@@ -388,3 +388,11 @@ test("resolveEbayLink rejects non-listings, other sites and regional eBay", asyn
   const down = redirects({ "https://buff.ly/x": { status: 503 } });
   await assert.rejects(resolveEbayLink("https://buff.ly/x", down.fetchImpl), /shortener HTTP 503/);
 });
+
+test("curated posts carry no curator credit when no label is given", () => {
+  const lead = "The Wild Robot 4K steelbook is on sale at Amazon";
+  const composed = composeCuratedDeal({ lead, kind: "sale", sourceLabel: null, linkUrl: LINK, maxLength: 300 });
+  assert.ok(composed);
+  assert.doesNotMatch(composed.text, /\(via /);
+  assert.ok(curatedLeadBudget(null, "sale", 300) > curatedLeadBudget("Wario64", "sale", 300));
+});

@@ -294,6 +294,20 @@ export const config = {
       maxPostsPerDay: envInt("DEAL_FEED_MAX_POSTS_PER_DAY", 2),
     },
 
+    /* Price-drop watch (retooled watchlist): re-reads the most-clicked
+       posted products plus WATCHLIST rows through the Creators API and posts
+       an Amazon-sold price cut. Shares the RSS/feed gap and daily cap. */
+    priceWatch: {
+      enabled: envBool("DEAL_PRICE_WATCH_ENABLED", true),
+      intervalMinutes: envInt("DEAL_PRICE_WATCH_INTERVAL_MINUTES", 60),
+      maxListings: envInt("DEAL_PRICE_WATCH_MAX_LISTINGS", 100),
+      /* Below the last price the watch saw. */
+      minDropPercent: envInt("DEAL_PRICE_WATCH_MIN_DROP_PERCENT", 10),
+      /* Below Amazon's own list price. */
+      minDiscountPercent: envInt("DEAL_PRICE_WATCH_MIN_DISCOUNT_PERCENT", 20),
+      maxPostsPerDay: envInt("DEAL_PRICE_WATCH_MAX_POSTS_PER_DAY", 3),
+    },
+
     /* RSS deal channel: the no-Amazon-API Wario64 bridge, fully AUTOMATED. Polls
        deal RSS feeds (Deals page → Deal sources), lane-gates the items,
        corroborates each survivor with a web-search fact check, and self-posts

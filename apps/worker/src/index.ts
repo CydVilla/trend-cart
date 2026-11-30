@@ -2,6 +2,7 @@ import { prisma, pruneLlmUsage } from "@trendcart/db";
 import type { LlmClient } from "@trendcart/shared";
 import { config } from "./config.js";
 import { createDealDiscoverer, newDealDiscoverStats } from "./deals/discover.js";
+import { createPriceWatcher, newPriceWatchStats } from "./deals/price-watch.js";
 import { createDealPoster, type DealPostStats } from "./deals/poster.js";
 import { createDealSuggester, newDealSuggestStats } from "./deals/suggest.js";
 import { createEbaySync } from "./ebay-sync.js";
@@ -95,6 +96,7 @@ async function main(): Promise<void> {
   const insightsStats: InsightsStats = { reports: 0, errors: 0 };
   const dealPostStats: DealPostStats = { posted: 0, postFailed: 0, disabled: false };
   const dealDiscoverStats = newDealDiscoverStats();
+  const priceWatchStats = newPriceWatchStats();
   const dealSuggestStats = newDealSuggestStats();
   const notifyStats: NotifyStats = { pings: 0, errors: 0, disabled: false };
   setCountersRef({
@@ -111,6 +113,7 @@ async function main(): Promise<void> {
     insights: insightsStats,
     dealPost: dealPostStats,
     dealDiscover: dealDiscoverStats,
+    priceWatch: priceWatchStats,
     dealSuggest: dealSuggestStats,
     notify: notifyStats,
   });
@@ -145,6 +148,7 @@ async function main(): Promise<void> {
   }
 
   const dealDiscoverer = config.deals.enabled ? createDealDiscoverer(dealDiscoverStats) : null;
+  const priceWatcher = config.deals.enabled ? createPriceWatcher(priceWatchStats) : null;
   const dealPoster = config.deals.enabled ? createDealPoster(dealPostStats) : null;
   // RSS suggestions need no Amazon keys — the point is bridging the
   // pre-PA-API gap — so only DEALS_ENABLED (and its own toggle) gates them.
@@ -195,6 +199,9 @@ async function main(): Promise<void> {
     ...(dealDiscoverer?.enabled
       ? [startLoop("dealDiscover", 60_000, () => dealDiscoverer.tick())]
       : []),
+    // Self-paced to DEAL_PRICE_WATCH_INTERVAL_MINUTES; the minute tick only
+    // lets a run start promptly after a restart.
+    ...(priceWatcher?.enabled ? [startLoop("priceWatch", 60_000, () => priceWatcher.tick())] : []),
     // Same per-source due-gating pattern as discovery, RSS instead of PA-API.
     ...(dealSuggester?.enabled
       ? [startLoop("dealSuggest", 60_000, () => dealSuggester.tick())]
@@ -248,6 +255,7 @@ async function main(): Promise<void> {
         (config.deals.enabled
           ? ` | dealPosted=${dealPostStats.posted} ` +
             `feedRuns=${dealDiscoverStats.feeds} feedFound=${dealDiscoverStats.found} ` +
+            `watchChecked=${priceWatchStats.checked} watchDrops=${priceWatchStats.drops} watchQueued=${priceWatchStats.queued} ` +
             `feedQueued=${dealDiscoverStats.queued} rssItems=${dealSuggestStats.items} ` +
             `rssCandidates=${dealSuggestStats.candidates} ` +
             `rssPromoted=${dealSuggestStats.promoted} rssSuggested=${dealSuggestStats.suggested}`

@@ -9,6 +9,7 @@ import {
 import { canonicalAmazonUrl, composeDealPost, withAffiliateTag } from "@trendcart/shared";
 import { config } from "../config.js";
 import { getOperatorFlags } from "../heartbeat.js";
+import { sharedPostingSlotOpen } from "./slot.js";
 import {
   createCatalogClient,
   CatalogAuthError,
@@ -84,29 +85,6 @@ export function createDealDiscoverer(stats: DealDiscoverStats): DealDiscoverer {
   }
 
   const live = !config.bot.dryRun && config.deals.discovery.autopost;
-
-  /** Nothing READY/POSTING anywhere, and the RSS+feed gap has elapsed. */
-  async function postingSlotOpen(): Promise<boolean> {
-    const [inFlight, lastPosted] = await Promise.all([
-      prisma.dealPost.count({
-        where: { status: { in: [DealPostStatus.READY, DealPostStatus.POSTING] } },
-      }),
-      prisma.dealPost.findFirst({
-        where: {
-          source: { notIn: [DealSource.MANUAL, DealSource.CURATED, DealSource.EBAY] },
-          status: DealPostStatus.POSTED,
-          postedAt: { not: null },
-        },
-        orderBy: { postedAt: "desc" },
-        select: { postedAt: true },
-      }),
-    ]);
-    if (inFlight > 0) return false;
-    return (
-      !lastPosted?.postedAt ||
-      Date.now() - lastPosted.postedAt.getTime() >= config.deals.globalCooldownMinutes * 60_000
-    );
-  }
 
   /** All server-side gates for one search result. Returns true when queued. */
   async function handleItem(feed: DealFeed, item: CatalogItem): Promise<boolean> {
@@ -214,7 +192,7 @@ export function createDealDiscoverer(stats: DealDiscoverStats): DealDiscoverer {
     // (they hold while anything is READY) and can age past the 1h price
     // limit. Checked before any row is written, so a skipped deal simply
     // re-qualifies on the feed's next run.
-    if (live && !(await postingSlotOpen())) return skip("waiting_for_slot");
+    if (live && !(await sharedPostingSlotOpen())) return skip("waiting_for_slot");
 
     const linkUrl = withAffiliateTag(
       canonicalAmazonUrl(item.asin, marketplace),
