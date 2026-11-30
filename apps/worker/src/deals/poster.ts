@@ -247,16 +247,17 @@ export function createDealPoster(stats: DealPostStats): DealPoster {
         );
 
     // RSS-sourced posts (DISCOVERED with no feedId), curator posts (CURATED)
-    // and eBay posts are the PRICE-FREE channels: no price is advertised, so
-    // price freshness doesn't apply and no priced embed may ever render
-    // (salePriceCents is zeroed; any source price stays an unattested hint).
+    // and eBay posts are the autonomous channels. Their source prices are
+    // never stored (salePriceCents is zeroed), so a zero means a PRICE-FREE
+    // post: no freshness check, no priced embed.
     const rssAutonomous =
       (deal.source === DealSource.DISCOVERED && !deal.feedId) ||
       deal.source === DealSource.CURATED ||
       isEbay;
-    // The exception is an eBay Browse post: its price came from eBay's API
-    // moments ago, and the staleness check below applies to it.
-    const priceFree = (rssAutonomous && !(isEbay && deal.salePriceCents > 0)) || deal.salePriceCents <= 0;
+    // A positive price on those channels can only come from an API read made
+    // moments before queueing (eBay Browse, or the Creators API for an
+    // Amazon-sold markdown), so it posts priced and the staleness check applies.
+    const priceFree = deal.salePriceCents <= 0;
 
     // Pre-flight: paused listing, or a price snapshot too stale to advertise.
     if (!listing.isActive) {
