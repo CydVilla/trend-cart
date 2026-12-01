@@ -12,6 +12,7 @@ const ok = (priceCents: number, wasPriceCents: number | null, soldByAmazon = tru
   title: "Apple AirPods Pro 3",
   imageUrl: null,
   soldByAmazon,
+  offerPriceCents: priceCents,
   price:
     soldByAmazon && wasPriceCents && wasPriceCents > priceCents
       ? {
