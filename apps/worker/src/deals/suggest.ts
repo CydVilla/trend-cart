@@ -54,7 +54,7 @@ import {
   createEbayBrowseClient,
   type BrowseCheck,
 } from "./ebay-browse.js";
-import { classifyAmazonItem, composeAmazonPricedDeal, type AmazonCheck } from "./amazon-check.js";
+import { classifyAmazonItem, composeAmazonPricedDeal, isDiscounted, rssPostPrice, type AmazonCheck } from "./amazon-check.js";
 import { composeEbayDeal, ebayDealTitle, ebayFeedItem, type EbayItem } from "./ebay.js";
 import {
   HIGH_CONVERSION_LANES,
@@ -1285,6 +1285,7 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
           orderableNew: true,
           soldByAmazon: apiVerified.soldByAmazon,
           price: apiVerified.price,
+          offerPriceCents: apiVerified.offerPriceCents,
           checkedAt: now.toISOString(),
           summary: "Creators API: exact ASIN sold new and in stock",
         };
@@ -1340,11 +1341,15 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
               config.site.affiliateTags[dealChannel(channel.dealSource, null)],
             );
       // An Amazon-sold markdown is attested by Amazon itself, so the post may
-      // print it; everything else keeps the channel's price-free copy.
-      const pricedCopy = apiVerified?.price
+      // print it. RSS (Slickdeals) posts also print Amazon's live price alone
+      // when it backs up the source's deal price. Everything else keeps the
+      // channel's price-free copy.
+      const printPrice =
+        channel.name === "rss" ? rssPostPrice(apiVerified, candidate.hintPriceCents) : (apiVerified?.price ?? null);
+      const pricedCopy = printPrice
         ? composeAmazonPricedDeal({
-            listingTitle: apiVerified.title ?? curatedMeta?.productTitle ?? cleanDealTitle(candidate.title),
-            price: apiVerified.price,
+            listingTitle: apiVerified!.title ?? curatedMeta?.productTitle ?? cleanDealTitle(candidate.title),
+            price: printPrice,
             priceAsOf: now,
             linkUrl,
             maxLength: config.deals.postMaxLength,
@@ -1352,7 +1357,10 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
             via: channel.name === "curated" ? null : attributionLabel(candidate.source.name),
           })
         : null;
-      const postedPrice = pricedCopy ? apiVerified!.price : null;
+      const postedPrice = pricedCopy ? printPrice : null;
+      // Only an Amazon-sold markdown seeds the listing's price history (the
+      // price watch's baseline); a shelf or third-party price does not.
+      const listingPrice = postedPrice && isDiscounted(postedPrice) ? postedPrice : null;
       const composed = pricedCopy
         ? pricedCopy
         : curatedMeta
@@ -1491,10 +1499,10 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
                   armState: DealArmState.DISARMED,
                   lastCheckedAt: now,
                   ...(apiVerified?.imageUrl ? { imageUrl: apiVerified.imageUrl } : {}),
-                  ...(postedPrice
+                  ...(listingPrice
                     ? {
-                        fullPriceCents: postedPrice.wasPriceCents,
-                        lastPriceCents: postedPrice.priceCents,
+                        fullPriceCents: listingPrice.wasPriceCents,
+                        lastPriceCents: listingPrice.priceCents,
                         lastPriceAsOf: now,
                       }
                     : {}),
@@ -1515,9 +1523,10 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
                 // Feed/curator prices stay exclusively in DealSuggestion.
                 // Zeroes make it structurally impossible for the poster to
                 // render a price. Only an API re-read supplies a real one:
-                // eBay Browse, or the Creators API for an Amazon-sold markdown.
+                // eBay Browse, or the Creators API (an Amazon-sold markdown,
+                // or a Slickdeals post's live Amazon price).
                 salePriceCents: browseCheck?.priceCents ?? postedPrice?.priceCents ?? 0,
-                wasPriceCents: postedPrice?.wasPriceCents ?? null,
+                wasPriceCents: listingPrice?.wasPriceCents ?? null,
                 targetPriceCents: 0,
                 currency: "USD",
                 priceAsOf: now,

@@ -33,7 +33,20 @@ export type AmazonCheck =
       soldByAmazon: boolean;
       /** Set only for an Amazon-sold offer below Amazon's own list price. */
       price: AmazonPrice | null;
+      /** The live new, in-stock offer price from whoever sells it. */
+      offerPriceCents: number | null;
     };
+
+/** A live Amazon price with no list-price discount to claim. */
+export type AmazonShelfPrice = { priceCents: number };
+
+export function isDiscounted(price: AmazonPrice | AmazonShelfPrice): price is AmazonPrice {
+  return "wasPriceCents" in price;
+}
+
+/** How far above the source's deal price Amazon's live price may sit before
+ *  the deal is treated as ended (or needing a coupon) and stays price-free. */
+export const MAX_ABOVE_SOURCE_PRICE_PERCENT = 10;
 
 /** Pure: turn one getItems result into the channel's decision. */
 export function classifyAmazonItem(asin: string, item: CatalogItem | undefined): AmazonCheck {
@@ -53,7 +66,30 @@ export function classifyAmazonItem(asin: string, item: CatalogItem | undefined):
     imageUrl: item.imageUrl,
     soldByAmazon: item.soldByAmazon,
     price,
+    offerPriceCents: priceCents != null && priceCents > 0 ? priceCents : null,
   };
+}
+
+/**
+ * Pure: the price an RSS (Slickdeals) post may print. An Amazon-sold
+ * markdown keeps its discount. Otherwise the live offer price prints alone,
+ * with no "% off" claim, when it backs up the source's deal price (no more
+ * than MAX_ABOVE_SOURCE_PRICE_PERCENT above it). A third-party price with no
+ * source price to compare is left out, since it can be a scalper price.
+ */
+export function rssPostPrice(
+  check: AmazonCheck | null,
+  sourcePriceCents: number | null,
+): AmazonPrice | AmazonShelfPrice | null {
+  if (check?.status !== "ok") return null;
+  if (check.price) return check.price;
+  const offer = check.offerPriceCents;
+  if (offer == null) return null;
+  if (sourcePriceCents == null || sourcePriceCents <= 0) {
+    return check.soldByAmazon ? { priceCents: offer } : null;
+  }
+  const ceiling = Math.round(sourcePriceCents * (1 + MAX_ABOVE_SOURCE_PRICE_PERCENT / 100));
+  return offer <= ceiling ? { priceCents: offer } : null;
 }
 
 /**
@@ -66,7 +102,8 @@ export function classifyAmazonItem(asin: string, item: CatalogItem | undefined):
  */
 export function composeAmazonPricedDeal(input: {
   listingTitle: string;
-  price: AmazonPrice;
+  /** A shelf price (no list price) prints without a discount claim. */
+  price: AmazonPrice | AmazonShelfPrice;
   priceAsOf: Date;
   linkUrl: string;
   maxLength: number;
@@ -76,6 +113,7 @@ export function composeAmazonPricedDeal(input: {
   const anchor = `${formatMoney(price.priceCents)} on Amazon`;
   const via = input.via ? ` (via ${input.via})` : "";
   const asOf = `\n\n(price as of ${formatAsOf(input.priceAsOf)} — subject to change)`;
+  const discount = isDiscounted(price) ? price : null;
   for (const [titleMax, withReg] of [
     [120, true],
     [100, true],
@@ -84,9 +122,11 @@ export function composeAmazonPricedDeal(input: {
   ] as const) {
     const title = shortenAmazonTitle(input.listingTitle, titleMax);
     if (title.length < 8 || hasPriceClaim(title)) return null;
-    const off = withReg
-      ? ` (${price.discountPercent}% off, reg. ${formatMoney(price.wasPriceCents)})`
-      : ` (${price.discountPercent}% off)`;
+    const off = !discount
+      ? ""
+      : withReg
+        ? ` (${discount.discountPercent}% off, reg. ${formatMoney(discount.wasPriceCents)})`
+        : ` (${discount.discountPercent}% off)`;
     const text = `${title} is ${anchor}${off}${via} #ad${asOf}`;
     if (validateDealText(text, input.linkUrl, input.maxLength, anchor).ok) return { text, anchor };
   }
