@@ -71,11 +71,20 @@ export type ReplyOffer = {
    *  when a third party sells it (their strikethroughs aren't trusted). */
   savingPercent: number;
   priceAsOf: Date;
-  /** Sold by Amazon itself. Only then may a reply show the price. */
+  /** Sold by Amazon itself. */
   soldByAmazon: boolean;
+  /** The reply may print the price: Amazon sells it, or a third party sells
+   *  it at or below Amazon's list price. A third party charging more than
+   *  list is a scalper (a $1,088 Xbox on 2026-11-30), so that stays hidden. */
+  showPrice: boolean;
   /** productMatchConfidence(query, title), already ≥ the match floor. */
   matchConfidence: number;
 };
+
+/** A third-party price above Amazon's own list price is a markup. */
+export function isMarkedUp(priceCents: number, listPriceCents: number | null): boolean {
+  return listPriceCents != null && listPriceCents > 0 && priceCents > listPriceCents;
+}
 
 /**
  * Pick the reply's offer from one page of search results. Pure, so it can be
@@ -122,6 +131,7 @@ export function pickBestOffer(
     savingPercent: best.savingPercent,
     priceAsOf: now,
     soldByAmazon: best.item.soldByAmazon,
+    showPrice: best.item.soldByAmazon || !isMarkedUp(best.price, best.item.wasPriceCents),
     matchConfidence: best.match,
   };
 }

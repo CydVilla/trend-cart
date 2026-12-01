@@ -1,5 +1,6 @@
 import { formatAsOf, formatMoney, shortenAmazonTitle, validateDealText } from "@trendcart/shared";
 import type { CatalogItem } from "../creators-api.js";
+import { isMarkedUp } from "../availability.js";
 import { hasPriceClaim } from "./curated.js";
 
 /**
@@ -35,6 +36,8 @@ export type AmazonCheck =
       price: AmazonPrice | null;
       /** The live new, in-stock offer price from whoever sells it. */
       offerPriceCents: number | null;
+      /** Amazon's list price for the item, whoever sells it. */
+      listPriceCents: number | null;
     };
 
 /** A live Amazon price with no list-price discount to claim. */
@@ -67,17 +70,19 @@ export function classifyAmazonItem(asin: string, item: CatalogItem | undefined):
     soldByAmazon: item.soldByAmazon,
     price,
     offerPriceCents: priceCents != null && priceCents > 0 ? priceCents : null,
+    listPriceCents: wasPriceCents != null && wasPriceCents > 0 ? wasPriceCents : null,
   };
 }
 
 /**
- * Pure: the price an RSS (Slickdeals) post may print. An Amazon-sold
+ * Pure: the price a Slickdeals or Wario64 post may print. An Amazon-sold
  * markdown keeps its discount. Otherwise the live offer price prints alone,
- * with no "% off" claim, when it backs up the source's deal price (no more
- * than MAX_ABOVE_SOURCE_PRICE_PERCENT above it). A third-party price with no
- * source price to compare is left out, since it can be a scalper price.
+ * from Amazon or a third party, with no "% off" claim. It stays out when it
+ * says the deal is gone (more than MAX_ABOVE_SOURCE_PRICE_PERCENT above the
+ * source's deal price) or when a third party charges more than Amazon's list
+ * price (a scalper).
  */
-export function rssPostPrice(
+export function amazonPostPrice(
   check: AmazonCheck | null,
   sourcePriceCents: number | null,
 ): AmazonPrice | AmazonShelfPrice | null {
@@ -85,11 +90,12 @@ export function rssPostPrice(
   if (check.price) return check.price;
   const offer = check.offerPriceCents;
   if (offer == null) return null;
-  if (sourcePriceCents == null || sourcePriceCents <= 0) {
-    return check.soldByAmazon ? { priceCents: offer } : null;
+  if (!check.soldByAmazon && isMarkedUp(offer, check.listPriceCents)) return null;
+  if (sourcePriceCents != null && sourcePriceCents > 0) {
+    const ceiling = Math.round(sourcePriceCents * (1 + MAX_ABOVE_SOURCE_PRICE_PERCENT / 100));
+    if (offer > ceiling) return null;
   }
-  const ceiling = Math.round(sourcePriceCents * (1 + MAX_ABOVE_SOURCE_PRICE_PERCENT / 100));
-  return offer <= ceiling ? { priceCents: offer } : null;
+  return { priceCents: offer };
 }
 
 /**
