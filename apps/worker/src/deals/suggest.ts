@@ -54,7 +54,7 @@ import {
   createEbayBrowseClient,
   type BrowseCheck,
 } from "./ebay-browse.js";
-import { classifyAmazonItem, composeAmazonPricedDeal, isDiscounted, rssPostPrice, type AmazonCheck } from "./amazon-check.js";
+import { classifyAmazonItem, composeAmazonPricedDeal, amazonPostPrice, isDiscounted, type AmazonCheck } from "./amazon-check.js";
 import { composeEbayDeal, ebayDealTitle, ebayFeedItem, type EbayItem } from "./ebay.js";
 import {
   HIGH_CONVERSION_LANES,
@@ -1340,12 +1340,11 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
               canonicalAmazonUrl(candidate.asin, candidate.marketplace),
               config.site.affiliateTags[dealChannel(channel.dealSource, null)],
             );
-      // An Amazon-sold markdown is attested by Amazon itself, so the post may
-      // print it. RSS (Slickdeals) posts also print Amazon's live price alone
-      // when it backs up the source's deal price. Everything else keeps the
-      // channel's price-free copy.
-      const printPrice =
-        channel.name === "rss" ? rssPostPrice(apiVerified, candidate.hintPriceCents) : (apiVerified?.price ?? null);
+      // Amazon's own read supplies the price: an Amazon-sold markdown with its
+      // discount, or the live price alone from any seller unless it says the
+      // deal is gone or a third party is marking it up. Without an API read
+      // the channel keeps its price-free copy.
+      const printPrice = amazonPostPrice(apiVerified, candidate.hintPriceCents);
       const pricedCopy = printPrice
         ? composeAmazonPricedDeal({
             listingTitle: apiVerified!.title ?? curatedMeta?.productTitle ?? cleanDealTitle(candidate.title),
@@ -1523,8 +1522,7 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
                 // Feed/curator prices stay exclusively in DealSuggestion.
                 // Zeroes make it structurally impossible for the poster to
                 // render a price. Only an API re-read supplies a real one:
-                // eBay Browse, or the Creators API (an Amazon-sold markdown,
-                // or a Slickdeals post's live Amazon price).
+                // eBay Browse, or the Creators API's live Amazon price.
                 salePriceCents: browseCheck?.priceCents ?? postedPrice?.priceCents ?? 0,
                 wasPriceCents: listingPrice?.wasPriceCents ?? null,
                 targetPriceCents: 0,

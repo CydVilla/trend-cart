@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { validateDealText } from "@trendcart/shared";
 import type { CatalogItem } from "../creators-api.js";
-import { classifyAmazonItem, composeAmazonPricedDeal, rssPostPrice } from "./amazon-check.js";
+import { classifyAmazonItem, composeAmazonPricedDeal, amazonPostPrice } from "./amazon-check.js";
 
 const item = (over: Partial<CatalogItem>): CatalogItem => ({
   asin: "B0FY6Y9WZT",
@@ -91,28 +91,29 @@ test("the live offer price is kept for any seller", () => {
 const okCheck = (over: Partial<CatalogItem>) => classifyAmazonItem("B0FY6Y9WZT", item(over));
 
 test("a Slickdeals post keeps an Amazon-sold markdown with its discount", () => {
-  assert.deepEqual(rssPostPrice(okCheck({}), 5400), { priceCents: 5400, wasPriceCents: 7499, discountPercent: 28 });
+  assert.deepEqual(amazonPostPrice(okCheck({}), 5400), { priceCents: 5400, wasPriceCents: 7499, discountPercent: 28 });
 });
 
 test("a Slickdeals post prints a third-party or undiscounted price that backs up the deal", () => {
   // Third-party seller at the Slickdeals price.
-  assert.deepEqual(rssPostPrice(okCheck({ soldByAmazon: false }), 5400), { priceCents: 5400 });
+  assert.deepEqual(amazonPostPrice(okCheck({ soldByAmazon: false }), 5400), { priceCents: 5400 });
   // Amazon-sold, no strikethrough, a little above the Slickdeals price.
-  assert.deepEqual(rssPostPrice(okCheck({ wasPriceCents: null, priceCents: 5900 }), 5400), { priceCents: 5900 });
+  assert.deepEqual(amazonPostPrice(okCheck({ wasPriceCents: null, priceCents: 5900 }), 5400), { priceCents: 5900 });
   // Cheaper than Slickdeals said.
-  assert.deepEqual(rssPostPrice(okCheck({ soldByAmazon: false, priceCents: 4999 }), 5400), { priceCents: 4999 });
+  assert.deepEqual(amazonPostPrice(okCheck({ soldByAmazon: false, priceCents: 4999 }), 5400), { priceCents: 4999 });
 });
 
-test("a Slickdeals post stays price-free when Amazon's price says the deal ended", () => {
+test("a post stays price-free when the deal ended or a third party marks it up", () => {
   // More than 10% above the Slickdeals price: ended, or needs a coupon.
-  assert.equal(rssPostPrice(okCheck({ wasPriceCents: null, priceCents: 6000 }), 5400), null);
-  assert.equal(rssPostPrice(okCheck({ soldByAmazon: false, priceCents: 9999 }), 5400), null);
-  // A third-party price with nothing to compare it to.
-  assert.equal(rssPostPrice(okCheck({ soldByAmazon: false }), null), null);
+  assert.equal(amazonPostPrice(okCheck({ wasPriceCents: null, priceCents: 6000 }), 5400), null);
+  assert.equal(amazonPostPrice(okCheck({ soldByAmazon: false, priceCents: 9999 }), 5400), null);
+  // A third party charging more than Amazon's list price is a scalper.
+  assert.equal(amazonPostPrice(okCheck({ soldByAmazon: false, priceCents: 108800, wasPriceCents: 59999 }), null), null);
+  assert.equal(amazonPostPrice(okCheck({ soldByAmazon: false, priceCents: 7600 }), 7500), null);
   // Amazon-sold with nothing to compare is still Amazon's own price.
-  assert.deepEqual(rssPostPrice(okCheck({ wasPriceCents: null }), null), { priceCents: 5400 });
-  assert.equal(rssPostPrice(null, 5400), null);
-  assert.equal(rssPostPrice({ status: "unknown" }, 5400), null);
+  assert.deepEqual(amazonPostPrice(okCheck({ wasPriceCents: null }), null), { priceCents: 5400 });
+  assert.equal(amazonPostPrice(null, 5400), null);
+  assert.equal(amazonPostPrice({ status: "unknown" }, 5400), null);
 });
 
 test("price-only copy names the price with no discount claim", () => {
@@ -128,4 +129,9 @@ test("price-only copy names the price with no discount claim", () => {
   assert.match(composed.text, /is \$29\.99 on Amazon \(via Slickdeals\) #ad/);
   assert.doesNotMatch(composed.text, /% off|reg\./);
   assert.ok(validateDealText(composed.text, link, 300, composed.anchor).ok);
+});
+
+test("a third-party price prints with nothing to compare it to, unless it is above list", () => {
+  assert.deepEqual(amazonPostPrice(okCheck({ soldByAmazon: false }), null), { priceCents: 5400 });
+  assert.deepEqual(amazonPostPrice(okCheck({ soldByAmazon: false, wasPriceCents: null }), null), { priceCents: 5400 });
 });

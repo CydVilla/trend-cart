@@ -96,3 +96,26 @@ test("the closest match beats a discounted near-match", () => {
   assert.notEqual(offer?.asin, "B0H6K928WL", "never the sequel");
   assert.ok(offer && offer.matchConfidence >= MIN_MATCH);
 });
+
+test("a third-party price shows unless it is above Amazon's list price", () => {
+  const fair = pickBestOffer(
+    "stellar blade ps5",
+    [item({ asin: "B0STELLAR1", title: "Stellar Blade - PlayStation 5", priceCents: 3848, wasPriceCents: 4999, soldByAmazon: false })],
+    MIN_MATCH,
+  );
+  assert.equal(fair?.showPrice, true);
+  const noList = pickBestOffer(
+    "stellar blade ps5",
+    [item({ asin: "B0STELLAR1", title: "Stellar Blade - PlayStation 5", priceCents: 3848, soldByAmazon: false })],
+    MIN_MATCH,
+  );
+  assert.equal(noList?.showPrice, true);
+  const scalped = pickBestOffer(
+    "xbox series x console",
+    [item({ asin: "B08H75RTZ8", title: "Xbox Series X Console", priceCents: 108800, wasPriceCents: 59999, soldByAmazon: false })],
+    MIN_MATCH,
+  );
+  assert.equal(scalped?.showPrice, false);
+  const amazon = pickBestOffer("stellar blade ps5", [stellarResults[2]!], MIN_MATCH);
+  assert.equal(amazon?.showPrice, true);
+});

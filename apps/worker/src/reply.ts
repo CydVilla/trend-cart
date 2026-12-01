@@ -563,9 +563,10 @@ export async function generateDueReplies(llm: LlmClient, stats: ReplyStats): Pro
     // exists the price clause rides after the anchor, so its length has to
     // come out of the model's budget too — otherwise every priced reply
     // overshoots and burns the retry.
-    // Only Amazon-sold offers show a price: a third-party price can be a
-    // scalper's (a $1,088 Xbox on 2026-11-30), and stating it reads as ours.
-    const priceSuffix = link.offer?.soldByAmazon
+    // Third-party prices show too, unless they sit above Amazon's list price
+    // (a scalper's, like the $1,088 Xbox on 2026-11-30). Only Amazon-sold
+    // offers carry a "% off" (wasPriceCents is null for third parties).
+    const priceSuffix = link.offer?.showPrice
       ? composeReplyPriceSuffix({
           priceCents: link.offer.priceCents,
           wasPriceCents: link.offer.wasPriceCents,

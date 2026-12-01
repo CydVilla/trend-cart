@@ -13,6 +13,7 @@ const ok = (priceCents: number, wasPriceCents: number | null, soldByAmazon = tru
   imageUrl: null,
   soldByAmazon,
   offerPriceCents: priceCents,
+  listPriceCents: wasPriceCents,
   price:
     soldByAmazon && wasPriceCents && wasPriceCents > priceCents
       ? {
