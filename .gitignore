@@ -22,3 +22,6 @@ packages/db/src/generated/
 .idea/
 .vscode/
 .claude/settings.local.json
+
+# Gold-label run output: other people's post text, never committed
+apps/worker/gold-labels/

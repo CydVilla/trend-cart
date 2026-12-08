@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "calibrate": "tsx scripts/calibrate.ts",
     "learning-report": "tsx scripts/learning-report.ts",
+    "gold-label": "tsx scripts/gold-label.ts",
     "probe:catalog": "tsx scripts/creators-probe.ts",
     "export:dataset": "tsx scripts/export-training-data.ts",
     "queue:deal": "tsx scripts/queue-deal.ts"
