@@ -28,6 +28,12 @@ is a `TrackedListing` with `marketplace = www.ebay.com` and the item ID in `asin
 - **Source-attested, price-free.** With no eBay API key and no scraping, a feed
   item under `DEAL_EBAY_MAX_AGE_HOURS` (6) old is the evidence. The copy credits
   Slickdeals and never states a price.
+  *Amended 2026-12-07:* once Browse API keys are set, the feed listing is
+  re-read before queueing and the post states eBay's live price with the
+  price-as-of line, still crediting Slickdeals. The feed item remains the
+  evidence of the deal, so the seller and markdown floors don't apply. An
+  ended or sold-out listing is dismissed. If eBay can't state a price the
+  copy stays price-free.
 - **Browse API searches.** A source whose URL starts with
   `https://www.ebay.com/sch/i.html?` is a saved search, run with its `_nkw`
   keywords once `EBAY_APP_ID` and `EBAY_CERT_ID` are set. Results must be new,

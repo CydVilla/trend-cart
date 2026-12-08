@@ -52,6 +52,8 @@ import {
   browseFeedItem,
   composeBrowseDeal,
   createEbayBrowseClient,
+  FEED_EBAY_RELAX,
+  feedListingOutcome,
   type BrowseCheck,
 } from "./ebay-browse.js";
 import { classifyAmazonItem, composeAmazonPricedDeal, amazonPostPrice, isDiscounted, type AmazonCheck } from "./amazon-check.js";
@@ -1198,8 +1200,12 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
       // The post ID goes to eBay as the affiliate reference, so it has to be
       // chosen before the listing is re-read rather than by the database.
       const curatorEbay = channel.name === "ebay" && isCuratorSource(candidate.source);
+      // A Slickdeals eBay feed listing is re-read too once Browse keys exist,
+      // so its post can print eBay's live price instead of price-free copy.
+      const feedEbay =
+        channel.name === "ebay" && !curatorEbay && !isEbaySearchSource(candidate.source) && ebayBrowse !== null;
       const browsePostId =
-        isEbaySearchSource(candidate.source) || curatorEbay
+        isEbaySearchSource(candidate.source) || curatorEbay || feedEbay
           ? `eb${randomBytes(11).toString("hex")}`
           : null;
       let browseCheck: Extract<BrowseCheck, { status: "ok" }> | null = null;
@@ -1235,6 +1241,30 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
           saleEvidencePublishedAt: meta.publishedAt?.toISOString() ?? now.toISOString(),
         };
         verifiedAt = null;
+      } else if (feedEbay && browsePostId) {
+        const outcome = feedListingOutcome(
+          await ebayBrowse!.check(candidate.asin, browsePostId, FEED_EBAY_RELAX),
+        );
+        if (outcome.kind === "gone") {
+          await dismissCandidate(candidate.id, candidate.gateVerdict, "ebay_listing_unavailable", {
+            detail: outcome.reason,
+          });
+          continue;
+        }
+        // The fresh, attributed feed item stays the evidence of the deal; the
+        // re-read adds eBay's own price when it can state one.
+        if (outcome.kind === "priced") browseCheck = outcome.check;
+        verdict = {
+          mode: "source-attested",
+          source: candidate.source.name,
+          sourceUrl: candidate.sourceUrl,
+          publishedAt: meta.publishedAt?.toISOString() ?? null,
+          checkedAt: now.toISOString(),
+          ...(outcome.kind === "priced"
+            ? { priceCents: outcome.check.priceCents, discountPercent: outcome.check.discountPercent }
+            : { priceFreeReason: outcome.reason }),
+        };
+        verifiedAt = new Date();
       } else if (browsePostId) {
         if (!ebayBrowse) {
           await releaseCandidate(candidate.id, candidate.gateVerdict, "ebay_browse_disabled");
@@ -1267,7 +1297,7 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
         };
         verifiedAt = new Date();
       } else if (channel.name === "ebay") {
-        // No listing check exists without an eBay API key, and the listing
+        // Without eBay API keys there is no listing check, and the listing
         // page is never scraped: the fresh, attributed feed item is the
         // evidence and the copy stays price-free.
         verdict = {
@@ -1332,6 +1362,21 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
         verifiedAt = new Date();
       }
 
+      // Feed listings print eBay's own title and price, crediting the feed. A
+      // title that can't carry a price drops back to the price-free copy.
+      const feedPricedCopy =
+        feedEbay && browseCheck
+          ? composeBrowseDeal({
+              listingTitle: browseCheck.title,
+              priceCents: browseCheck.priceCents,
+              discountPercent: browseCheck.discountPercent,
+              priceAsOf: now,
+              linkUrl: browseCheck.affiliateUrl,
+              maxLength: config.deals.postMaxLength,
+              via: attributionLabel(candidate.source.name),
+            })
+          : null;
+      if (feedEbay && !feedPricedCopy) browseCheck = null;
       const linkUrl = browseCheck
         ? browseCheck.affiliateUrl
         : channel.name === "ebay"
@@ -1364,6 +1409,8 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
         ? pricedCopy
         : curatedMeta
         ? await composeCurated(candidate.asin, meta.lane, curatedMeta, linkUrl)
+        : feedPricedCopy
+          ? feedPricedCopy
         : browseCheck
           ? composeBrowseDeal({
               listingTitle: candidate.title,
@@ -1489,7 +1536,9 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
                   title:
                     (apiVerified?.title ? shortenAmazonTitle(apiVerified.title, 120) : null) ??
                     curatedMeta?.productTitle ??
-                    (browseCheck ? shortenAmazonTitle(candidate.title, 120) : null) ??
+                    (browseCheck
+                      ? shortenAmazonTitle(feedEbay ? browseCheck.title : candidate.title, 120)
+                      : null) ??
                     (channel.name === "ebay" ? ebayDealTitle(candidate.title) : null) ??
                     (shortenAmazonTitle(cleanDealTitle(candidate.title), 120) ||
                       candidate.title.slice(0, 120)),

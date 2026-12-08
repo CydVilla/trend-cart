@@ -3,6 +3,42 @@
 Notable changes to TrendCart. Dates are deploy dates; the bot went live on
 2026-07-03. Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
+## Unreleased — gold-label runs and a tighter deal-lane gate
+
+### Added
+- **Gold-label runs.** `pnpm --filter @trendcart/worker gold-label submit|collect`
+  replays a stratified sample of classified posts and lane-gated deal headlines
+  through the production model and a stronger one (default `claude-opus-5-5`)
+  with the identical request, over the Message Batches API, and reports where
+  they disagree and how each scores against the operator's own labels.
+  `--rerun <run>` re-asks only the production model on an earlier run's sample,
+  to measure a prompt change for cents. Read-only against the database; output
+  goes to `apps/worker/gold-labels/` (gitignored).
+
+### Changed
+- **Deal-lane gate files fewer good deals under `other`.** Measured on 1,200
+  headlines against Opus 5.5: lane agreement rose from 70% to 84%, and
+  headlines Haiku called `other` where Opus named a postable lane fell from 82
+  to 8. Every LEGO set now belongs to `collectibles-fandom`;
+  `giftable-under-75` is the stated catch-all for on-lane items up to about
+  $75; `controllers-parts` no longer takes general chargers; `pc-gaming`
+  names computers and PC hardware. The verdict's `reason` is now written
+  before the lane, which stopped the model naming one lane and arguing for
+  another. `other` can't autopost, so more deals become eligible to post.
+
+## Unreleased — prices on Slickdeals eBay posts
+
+### Changed
+- **Slickdeals eBay posts print eBay's live price.** With `EBAY_APP_ID` and
+  `EBAY_CERT_ID` set, a listing from the Slickdeals eBay feed is re-read through
+  the Browse API just before queueing, like saved-search and curator listings.
+  The post then reads "<eBay's title> is $X on eBay (via Slickdeals)" with the
+  price-as-of line, and links eBay's own affiliate URL. A listing eBay reports
+  as ended or out of stock is no longer posted. The seller and markdown floors
+  don't apply (the feed vouches for the deal). When eBay can't state a price
+  (API outage, multi-variation or minimum-advertised-price listing, a title
+  that fails validation) the post keeps the old price-free copy.
+
 ## Unreleased — weekly learning report
 
 ### Added

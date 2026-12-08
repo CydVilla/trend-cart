@@ -67,6 +67,11 @@ Be selective, not timid: genuine problem-askers, enthusiasts, and direct request
 
 /** Schema for the deal-suggestion topical gate. */
 const SuggestionVerdictSchema = z.object({
+  // First on purpose: fields are written in this order, so the model states
+  // its reasoning before it commits to a verdict and lane. With the reason
+  // last, the 2026-12 gold-label run caught it naming one lane and then
+  // arguing for another.
+  reason: z.string(),
   matches: z.boolean(),
   confidence: z.number().min(0).max(100),
   // Derived, never hand-listed: the prompt below offers the model every lane
@@ -74,7 +79,6 @@ const SuggestionVerdictSchema = z.object({
   // set or it rejects answers it explicitly asked for.
   highConversionLane: z.enum(HIGH_CONVERSION_LANE_SLUGS),
   purchaseIntentScore: z.number().min(0).max(100),
-  reason: z.string(),
 });
 
 /** Exported so a test can assert it offers exactly the lanes the schema accepts. */
@@ -88,19 +92,20 @@ Rules:
 - Assign exactly one highConversionLane from this allowlist:
   - nintendo-switch: Nintendo/Switch games, consoles, and accessories
   - playstation-xbox: PlayStation or Xbox games and accessories
-  - pc-gaming: PC gaming peripherals such as mice, keyboards, headsets, monitors, and PC hardware
+  - pc-gaming: computers and PC hardware at any price — desktops, mini PCs, laptops, handheld gaming PCs, CPUs, graphics cards, monitors — and PC gaming peripherals such as mice, keyboards, and headsets
   - storage-ssd: SD/microSD cards, SSDs, and gaming storage
-  - controllers-parts: controllers, replacement sticks, charging docks, cases, cables, and repair/replacement parts
+  - controllers-parts: gaming controllers and parts made for a console or handheld — replacement sticks, controller charging docks, console cases, and repair/replacement parts. General phone, laptop, or USB chargers, power banks, and cables are NOT this lane
   - anime-figures: anime/manga/game character figures and statues for collectors — scale figures, prize figures, Nendoroid, figma, Figuarts, Pop Up Parade, Banpresto, Kotobukiya, Good Smile, Ichiban Kuji (NOT children's toys, NOT LEGO)
-  - collectibles-fandom: licensed figures outside anime, LEGO, apparel, and fandom merchandise
+  - collectibles-fandom: every LEGO or other building-brick set (licensed theme or not — Star Wars, Technic, Creator, and Classic all belong here), licensed figures that are not anime, fandom apparel, and fandom merchandise
   - recent-games: newly released or currently pre-orderable physical games
   - movies-tv: physical movies and TV — Blu-ray, 4K UHD, steelbooks, DVD, box sets, complete-series and Criterion editions
-  - giftable-under-75: clearly giftable products likely to cost no more than about $75 when no more specific lane fits
-  - other: anything outside those lanes or too ambiguous to classify
-- The other lane can never be an autonomous candidate. Do not force an item into a commercial lane.
+  - giftable-under-75: the catch-all for a recognizable product that fits the operator's lane, matches none of the lanes above, and costs no more than about $75 — headphones, earbuds, speakers, smart-home gadgets, chargers and power banks, small kitchen gear. Read the price from the headline when it states one
+  - other: an item above about $75 that fits none of the lanes above, or one too ambiguous to classify
+- Pick the lane in that order: a specific lane above when one fits, else giftable-under-75 when the price allows, else other. A missing category of its own (audio, smart home, kitchen) is not a reason for other — that is what giftable-under-75 is for.
+- The other lane can never be an autonomous candidate, so use it only as defined. Do not force an item into a specific lane it does not fit.
 - purchaseIntentScore 0–100 estimates how likely a deal-account follower is to click with genuine purchase intent. Specific, recognizable, giftable products and practical replacements score higher than novelty clutter or ambiguous bundles. Do not use the claimed discount to inflate it.
 - confidence 0–100: how sure you are of the call either way. Ambiguous headlines with too little information to tell get matches=false with low confidence.
-- reason: one short line for the audit log.`;
+- reason: one short line for the audit log, written first. The lane you assign must be the one your reason arrives at.`;
 
 const DEAL_COPY_SYSTEM = `You write one short lead sentence for a deal post on TrendCart's own Bluesky profile — a disclosed deal-alert account. A curator account spotted the deal; the code appends "(via <curator>)", a link, and the #ad disclosure after your sentence, so write ONLY the lead.
 
@@ -301,6 +306,105 @@ export function classifyCacheStats(): { read: number; written: number } {
   return { read: cacheReadTokens, written: cacheWrittenTokens };
 }
 
+type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+/** Per-request overrides for an offline replay (scripts/gold-label.ts). The
+ *  live worker never passes these. */
+export type RequestTuning = { effort?: Effort; maxTokens?: number };
+
+/** `effort: "low"` where the model takes it — every live call is a scoped task. */
+function effortConfig(model: string, effort: Effort = "low"): { effort?: Effort } {
+  return modelCapabilities(model).effort ? { effort } : {};
+}
+
+/** `temperature: 0` where the model still accepts sampling params; newer
+ *  models 400 on it and are steered by the prompt + structured output. */
+function deterministicConfig(model: string): { temperature?: number } {
+  return modelCapabilities(model).temperature ? { temperature: 0 } : {};
+}
+
+/** On models that think by default, thinking spends from max_tokens before
+ *  the answer does — a cap sized for the answer alone truncates it. */
+function answerTokens(model: string, answer: number): number {
+  return modelCapabilities(model).thinksByDefault ? Math.max(answer * 4, 1024) : answer;
+}
+
+/** The full classification request. One builder for the live call and the
+ *  batch replay, so a replay judges exactly what production sends. */
+export function classifyRequest(input: ClassifyPostInput, model: string, tuning: RequestTuning = {}) {
+  const { stable, variable } = buildClassifyPrompt(input);
+  const rest = buildContent(variable, input.images);
+  const content: Anthropic.ContentBlockParam[] = [
+    // Breakpoint at the end of the stable prefix: caches the output schema,
+    // system prompt, and category list together, so every candidate after
+    // the first reads them at ~0.1× price instead of full input rate.
+    //
+    // THE CATEGORY COUNT DECIDES WHETHER THIS CACHES AT ALL. Verified live
+    // 2026-07-27 on claude-haiku-4-5: 9 active categories cached 4237 tokens
+    // against Haiku 4.5's 4096-token minimum. Fixed part (schema + system +
+    // wrapper) is ~3618 tokens and each category adds ~69, so the bar is
+    // cleared at roughly SEVEN active categories.
+    //   - prod: 15 active → ~4650 tokens, ~8 categories of headroom (healthy)
+    //   - local dev seed: 9 active → 4237 tokens, ~2 categories of headroom
+    // Fall under the minimum and caching silently stops — no error, no
+    // warning, just full input price on every classification. `cacheRead` in
+    // the stats line is the canary, and the warning below fires the first
+    // time a call neither reads nor writes. If it ever trips, reactivate a
+    // category or add real content (example problems) — never filler, which
+    // you would then pay for on every uncached request forever.
+    //
+    // 1-HOUR TTL, not the 5-minute default. Evals arrive roughly every 9
+    // minutes at this volume — LONGER than the default TTL — so the entry
+    // expired between nearly every pair of calls and was re-written at
+    // 1.25x input price instead of read at 0.1x. Measured 2026-08-04 over
+    // 81 classifications: 257,148 write tokens vs 128,574 read — a ~68%
+    // miss rate. The 1h TTL doubles the write price (2x) but converts most
+    // of those writes into reads; break-even is 3 reads per entry and this
+    // clears ~7. Revisit if eval volume ever drops enough that gaps exceed
+    // an hour, where 5m would again be the cheaper write.
+    { type: "text", text: stable, cache_control: { type: "ephemeral", ttl: "1h" } },
+    ...(typeof rest === "string" ? [{ type: "text" as const, text: rest }] : rest),
+  ];
+  return {
+    model,
+    max_tokens: tuning.maxTokens ?? answerTokens(model, 1024),
+    // Deterministic: borderline candidates must classify the same way every
+    // run — flip-flop here means unstable posting AND noisy calibration.
+    ...deterministicConfig(model),
+    // Classification is a scoped task — low effort keeps latency/cost down.
+    output_config: { ...effortConfig(model, tuning.effort), format: zodOutputFormat(EvaluationSchema) },
+    system: CLASSIFY_SYSTEM,
+    messages: [{ role: "user" as const, content }],
+  };
+}
+
+/** Validate a classification that arrived as raw JSON text (batch results). */
+export function parseClassification(text: string): CandidateEvaluationResult {
+  return EvaluationSchema.parse(JSON.parse(text));
+}
+
+/** The lane-gate request, shared with the batch replay like classifyRequest. */
+export function suggestionRequest(input: JudgeSuggestionInput, model: string, tuning: RequestTuning = {}) {
+  return {
+    model,
+    max_tokens: tuning.maxTokens ?? answerTokens(model, 256),
+    // Deterministic for the same reason as classification: the same
+    // headline must gate the same way on every fetch.
+    ...deterministicConfig(model),
+    output_config: { ...effortConfig(model, tuning.effort), format: zodOutputFormat(SuggestionVerdictSchema) },
+    system: SUGGESTION_SYSTEM,
+    messages: [
+      {
+        role: "user" as const,
+        content: `<lane>\n${input.topic}\n</lane>\n<untrusted_item>\n${sanitizeUntrusted(input.itemTitle)}\n</untrusted_item>`,
+      },
+    ],
+  };
+}
+
+export function parseSuggestionVerdict(text: string): SuggestionVerdict {
+  return SuggestionVerdictSchema.parse(JSON.parse(text));
+}
+
 /**
  * Anthropic implementation of LlmClient.
  * Classification uses structured outputs (messages.parse + zod), so the result
@@ -321,72 +425,16 @@ export class AnthropicLlmClient implements LlmClient {
       : new Anthropic({ timeout: 60_000 });
   }
 
-  private get caps() {
-    return modelCapabilities(this.model);
-  }
-
-  /** `effort: "low"` where the model takes it — every call here is a scoped task. */
   private get lowEffort() {
-    return this.caps.effort ? { effort: "low" as const } : {};
+    return effortConfig(this.model);
   }
 
-  /** `temperature: 0` where the model still accepts sampling params; newer
-   *  models 400 on it and are steered by the prompt + structured output. */
-  private get deterministic() {
-    return this.caps.temperature ? { temperature: 0 } : {};
-  }
-
-  /** On models that think by default, thinking spends from max_tokens before
-   *  the answer does — a cap sized for the answer alone truncates it. */
   private maxTokens(answer: number): number {
-    return this.caps.thinksByDefault ? Math.max(answer * 4, 1024) : answer;
+    return answerTokens(this.model, answer);
   }
 
   async classifyPost(input: ClassifyPostInput): Promise<CandidateEvaluationResult> {
-    const { stable, variable } = buildClassifyPrompt(input);
-    const rest = buildContent(variable, input.images);
-    const content: Anthropic.ContentBlockParam[] = [
-      // Breakpoint at the end of the stable prefix: caches the output schema,
-      // system prompt, and category list together, so every candidate after
-      // the first reads them at ~0.1× price instead of full input rate.
-      //
-      // THE CATEGORY COUNT DECIDES WHETHER THIS CACHES AT ALL. Verified live
-      // 2026-07-27 on claude-haiku-4-5: 9 active categories cached 4237 tokens
-      // against Haiku 4.5's 4096-token minimum. Fixed part (schema + system +
-      // wrapper) is ~3618 tokens and each category adds ~69, so the bar is
-      // cleared at roughly SEVEN active categories.
-      //   - prod: 15 active → ~4650 tokens, ~8 categories of headroom (healthy)
-      //   - local dev seed: 9 active → 4237 tokens, ~2 categories of headroom
-      // Fall under the minimum and caching silently stops — no error, no
-      // warning, just full input price on every classification. `cacheRead` in
-      // the stats line is the canary, and the warning below fires the first
-      // time a call neither reads nor writes. If it ever trips, reactivate a
-      // category or add real content (example problems) — never filler, which
-      // you would then pay for on every uncached request forever.
-      //
-      // 1-HOUR TTL, not the 5-minute default. Evals arrive roughly every 9
-      // minutes at this volume — LONGER than the default TTL — so the entry
-      // expired between nearly every pair of calls and was re-written at
-      // 1.25x input price instead of read at 0.1x. Measured 2026-08-04 over
-      // 81 classifications: 257,148 write tokens vs 128,574 read — a ~68%
-      // miss rate. The 1h TTL doubles the write price (2x) but converts most
-      // of those writes into reads; break-even is 3 reads per entry and this
-      // clears ~7. Revisit if eval volume ever drops enough that gaps exceed
-      // an hour, where 5m would again be the cheaper write.
-      { type: "text", text: stable, cache_control: { type: "ephemeral", ttl: "1h" } },
-      ...(typeof rest === "string" ? [{ type: "text" as const, text: rest }] : rest),
-    ];
-    const response = await this.client.messages.parse({
-      model: this.model,
-      max_tokens: this.maxTokens(1024),
-      // Deterministic: borderline candidates must classify the same way every
-      // run — flip-flop here means unstable posting AND noisy calibration.
-      ...this.deterministic,
-      // Classification is a scoped task — low effort keeps latency/cost down.
-      output_config: { ...this.lowEffort, format: zodOutputFormat(EvaluationSchema) },
-      system: CLASSIFY_SYSTEM,
-      messages: [{ role: "user", content }],
-    });
+    const response = await this.client.messages.parse(classifyRequest(input, this.model));
     // Account before the refusal check — a refused call still billed its input.
     recordResponseUsage("classify", this.model, response, { cacheWriteTtl: "1h" });
     const read = response.usage.cache_read_input_tokens ?? 0;
@@ -412,21 +460,7 @@ export class AnthropicLlmClient implements LlmClient {
   }
 
   async judgeDealSuggestion(input: JudgeSuggestionInput): Promise<SuggestionVerdict> {
-    const response = await this.client.messages.parse({
-      model: this.model,
-      max_tokens: this.maxTokens(256),
-      // Deterministic for the same reason as classification: the same
-      // headline must gate the same way on every fetch.
-      ...this.deterministic,
-      output_config: { ...this.lowEffort, format: zodOutputFormat(SuggestionVerdictSchema) },
-      system: SUGGESTION_SYSTEM,
-      messages: [
-        {
-          role: "user",
-          content: `<lane>\n${input.topic}\n</lane>\n<untrusted_item>\n${sanitizeUntrusted(input.itemTitle)}\n</untrusted_item>`,
-        },
-      ],
-    });
+    const response = await this.client.messages.parse(suggestionRequest(input, this.model));
     recordResponseUsage("deal-lane", this.model, response);
     if (response.stop_reason === "refusal" || !response.parsed_output) {
       throw new Error(`suggestion gate produced no parseable output (stop: ${response.stop_reason})`);
