@@ -131,6 +131,39 @@ export function parseItemCheck(json: unknown, criteria: BrowseCriteria, now: Dat
   };
 }
 
+/** A Slickdeals feed listing is vouched for by the feed, so only the rules
+ *  that guard the price claim itself (single listing, fixed price, USD, no
+ *  minimum-advertised-price restriction) decide whether a price prints. */
+export const FEED_EBAY_RELAX: BrowseCriteria = {
+  minDiscountPercent: 0,
+  minSellerFeedbackPercent: 0,
+  minSellerFeedbackScore: 0,
+};
+
+/** Reasons that say eBay read the listing and it can no longer be bought. */
+const GONE_REASONS = new Set(["ended", "out_of_stock"]);
+
+export type FeedListingOutcome =
+  | { kind: "priced"; check: Extract<BrowseCheck, { status: "ok" }> }
+  /** The listing is over: don't post it at all. */
+  | { kind: "gone"; reason: string }
+  /** No usable price (outage, or a listing whose price can't be stated):
+   *  the feed item is still the evidence, so the post stays price-free. */
+  | { kind: "price_free"; reason: string };
+
+/** Pure: what a Browse re-read means for a Slickdeals feed listing. */
+export function feedListingOutcome(check: BrowseCheck | null): FeedListingOutcome {
+  if (!check) return { kind: "price_free", reason: "check_failed" };
+  if (check.status === "ok") {
+    return check.priceCents > 0 && check.title
+      ? { kind: "priced", check }
+      : { kind: "price_free", reason: "no_price_or_title" };
+  }
+  return GONE_REASONS.has(check.reason)
+    ? { kind: "gone", reason: check.reason }
+    : { kind: "price_free", reason: check.reason };
+}
+
 /** Search-result listing → the feed shape the shared staging gates expect. */
 export function browseFeedItem(listing: BrowseListing, fetchedAt: Date): EbayItem {
   return {
@@ -153,7 +186,7 @@ export function browseFeedItem(listing: BrowseListing, fetchedAt: Date): EbayIte
 export type EbayBrowseClient = {
   search: (query: string, priceBand: { minCents: number | null; maxCents: number | null }) => Promise<BrowseListing[]>;
   /** Null = the check couldn't finish; try again later. `relax` loosens the
-   *  saved-search criteria for a listing a curator vouched for; an empty
+   *  saved-search criteria for a listing a curator or feed vouched for; an empty
    *  `postId` reads the listing without minting a post reference. */
   check: (itemId: string, postId: string, relax?: Partial<BrowseCriteria>) => Promise<BrowseCheck | null>;
 };

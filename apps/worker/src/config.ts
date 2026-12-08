@@ -388,7 +388,8 @@ export const config = {
     },
 
     /* eBay channel (ADR-0018): single-listing eBay deals from the Slickdeals
-       eBay feed, posted PRICE-FREE with our Partner Network campaign ID. Off
+       eBay feed, posted with our Partner Network campaign ID: priced from
+       eBay's Browse API when its keys are set, PRICE-FREE otherwise. Off
        until EBAY_CAMPAIGN_ID is set. Rides the RSS loop's cadence but keeps
        its own budget and gap. */
     ebay: {

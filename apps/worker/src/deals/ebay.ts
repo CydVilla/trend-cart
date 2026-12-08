@@ -65,7 +65,8 @@ export function ebayDealTitle(raw: string): string {
   return shortenAmazonTitle(cleaned, 120);
 }
 
-/** Price-free post text, or null when it can't pass the deal-text validator. */
+/** Price-free post text (used when eBay's API can't supply a price), or null
+ *  when it can't pass the deal-text validator. */
 export function composeEbayDeal(input: {
   rawTitle: string;
   sourceLabel: string;

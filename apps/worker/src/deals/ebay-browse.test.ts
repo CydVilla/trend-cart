@@ -6,6 +6,8 @@ import {
   composeBrowseDeal,
   createEbayBrowseClient,
   disqualification,
+  FEED_EBAY_RELAX,
+  feedListingOutcome,
   parseItemCheck,
   parseSearchResults,
 } from "./ebay-browse.js";
@@ -240,4 +242,36 @@ test("a curator's pick may skip the markdown rule but not the seller rules", asy
 test("curator-sourced copy credits the curator and omits a zero discount", () => {
   const composed = composeBrowseDeal({ ...priced, discountPercent: 0, via: "Wario64" });
   assert.match(composed?.text ?? "", /^Super Mario Odyssey Nintendo Switch is \$39\.99 on eBay \(via Wario64\) #ad\n\n\(price as of /);
+});
+
+test("a feed listing prints eBay's price whatever the seller record or markdown", async () => {
+  const plain = item({ marketingPrice: undefined, seller: { feedbackPercentage: "91.0", feedbackScore: 40 } });
+  const client = createEbayBrowseClient(creds, criteria, fakeEbay(() => json(plain)).fetchImpl, () => NOW);
+  const outcome = feedListingOutcome(await client.check("306591775745", "ebpost1", FEED_EBAY_RELAX));
+  assert.equal(outcome.kind, "priced");
+  assert.ok(outcome.kind === "priced" && outcome.check.priceCents > 0 && outcome.check.affiliateUrl.length > 0);
+});
+
+test("a feed listing that ended or sold out is not posted", () => {
+  assert.deepEqual(feedListingOutcome({ status: "unavailable", reason: "ended" }), { kind: "gone", reason: "ended" });
+  assert.deepEqual(feedListingOutcome({ status: "unavailable", reason: "out_of_stock" }), {
+    kind: "gone",
+    reason: "out_of_stock",
+  });
+});
+
+test("a feed listing with no statable price keeps its price-free post", () => {
+  assert.deepEqual(feedListingOutcome(null), { kind: "price_free", reason: "check_failed" });
+  for (const reason of ["http_404", "multi_variation", "map_restricted", "not_fixed_price"]) {
+    assert.deepEqual(feedListingOutcome({ status: "unavailable", reason }), { kind: "price_free", reason });
+  }
+  assert.equal(
+    feedListingOutcome({ status: "ok", title: "Item", priceCents: 0, discountPercent: 0, affiliateUrl: AFFILIATE }).kind,
+    "price_free",
+  );
+});
+
+test("feed-sourced copy credits the feed beside eBay's price", () => {
+  const composed = composeBrowseDeal({ ...priced, discountPercent: 0, via: "Slickdeals" });
+  assert.match(composed?.text ?? "", /is \$39\.99 on eBay \(via Slickdeals\) #ad\n\n\(price as of /);
 });
