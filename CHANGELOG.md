@@ -3,6 +3,17 @@
 Notable changes to TrendCart. Dates are deploy dates; the bot went live on
 2026-07-03. Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
+## Unreleased — unsolicited replies off
+
+### Changed
+- **The bot no longer replies to posts nobody tagged it on.** New switch
+  `UNSOLICITED_REPLIES_ENABLED`, off by default: trending discovery stops,
+  trending posts are no longer classified, the reply pipeline skips any
+  non-mention, non-injected post, and the poster retires queued or approved
+  trending and banter replies as SKIPPED before they can post. Banter now
+  defaults off and needs this switch too. Mentions and operator injections
+  are answered as before. Deal posts are unchanged.
+
 ## Unreleased — gold-label runs and a tighter deal-lane gate
 
 ### Added

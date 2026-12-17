@@ -90,6 +90,9 @@ async function checkReplyPolicy(post: Post, categorySlug: string | null): Promis
   // Solicited = the operator (inject form) or the author (mention) explicitly
   // asked — exempt from author/category cooldowns; a human chose this post.
   const solicited = post.source === "MENTION" || post.source === "MANUAL";
+  if (!solicited && !config.bot.unsolicitedRepliesEnabled) {
+    return { action: "skip", reason: "unsolicited replies are turned off" };
+  }
 
   // Replying to old posts reads as necro-spam. Operator-injected posts get a
   // longer window — a human explicitly chose them.

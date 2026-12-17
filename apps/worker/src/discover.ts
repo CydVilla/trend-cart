@@ -161,6 +161,8 @@ export async function processSearchResult(
 }
 
 export function createDiscoverer(stats: DiscoverStats): { tick: () => Promise<void> } | null {
+  // Trending discovery only feeds unsolicited replies — nothing to find for.
+  if (!config.bot.unsolicitedRepliesEnabled) return null;
   if (!config.bluesky.handle || !config.bluesky.appPassword) return null;
 
   async function tick(): Promise<void> {

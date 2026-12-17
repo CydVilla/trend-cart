@@ -235,6 +235,7 @@ See [.env.example](.env.example) — every variable is documented there. Highlig
 | --- | --- |
 | `DRY_RUN` | `true` = never post, only record what would be posted |
 | `REPLY_MODE` | `dry_run` \| `manual` (approve in dashboard) \| `auto` (off by default) |
+| `UNSOLICITED_REPLIES_ENABLED` | Replies to posts nobody tagged the bot on: trending replies and banter (**off** by default; mentions and your injections are always answered) |
 | `MAX_REPLIES_PER_HOUR` / `_DAY` | Hard rate limits for unsolicited replies (defaults 1/hour, 3/day — replies are the secondary channel) |
 | `MIN_PRODUCT_INTENT_SCORE` | LLM intent threshold (0–100) below which the bot never replies |
 | `MIN_ENGAGEMENT_SCORE` | Trending floor — discovered posts below it are never evaluated |
@@ -264,7 +265,7 @@ See [.env.example](.env.example) — every variable is documented there. Highlig
 | `VISION_ENABLED` / `COMMENTS_ENABLED` | Multimodal context: post image thumbnails as vision input; top replies as conversation context (default true) |
 | `MAX_CANDIDATE_AGE_HOURS` | Never ingest posts older than this (default 16) — timeliness beats stale volume |
 | `PLAYFUL_AUTO_APPROVE` | Joke-first replies self-post in autonomous mode (default false — they queue for approval) |
-| `BANTER_ENABLED` / `BANTER_MIN_CONFIDENCE` | Daily humor reply on a trending post — organic growth, no link (on / bar 70 by default) |
+| `BANTER_ENABLED` / `BANTER_MIN_CONFIDENCE` | Daily humor reply on a trending post — no link (off / bar 70 by default; also needs `UNSOLICITED_REPLIES_ENABLED`) |
 | `RESEND_API_KEY` / `NOTIFY_EMAIL_TO` | Email pings when approvals wait (both required; dark otherwise) |
 | `CLICK_TRACKING_ENABLED` / `PUBLIC_BASE_URL` | Per-post click counting via first-party `/r/<id>` redirects (default on when the base URL is set) |
 | `FACTCHECK_ENABLED` | Web-search fact check before any reply auto-posts unreviewed; failures demote to manual approval (default true) |

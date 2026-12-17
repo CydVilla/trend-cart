@@ -234,10 +234,11 @@ export async function evaluateDueCandidates(llm: LlmClient, stats: EvaluateStats
     orderBy: { indexedAt: "asc" },
     take: BATCH_SIZE,
   });
-  const trendingTake = Math.max(
-    0,
-    Math.min(BATCH_SIZE - solicited.length, budget - solicited.length),
-  );
+  // Unsolicited replies off: trending posts already in the DB are never
+  // classified (no LLM spend on replies that can't go out).
+  const trendingTake = config.bot.unsolicitedRepliesEnabled
+    ? Math.max(0, Math.min(BATCH_SIZE - solicited.length, budget - solicited.length))
+    : 0;
   // Per-category floors: an operator-set ProductCategory.minEngagementScore
   // overrides the global floor for posts that category discovered (lower it
   // where good candidates expire waiting; raise it for noisy categories).
