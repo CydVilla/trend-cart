@@ -283,10 +283,10 @@ export const config = {
        budget — added 2026-12-17 after the account was removed for posting
        too much. Rolling 24h; operator "post deal now" posts are exempt. New
        variable names on purpose, so no existing config var loosens it. */
-    profileMaxPostsPerDay: envInt("DEAL_PROFILE_MAX_POSTS_PER_DAY", 4),
+    profileMaxPostsPerDay: envInt("DEAL_PROFILE_MAX_POSTS_PER_DAY", 20),
     /* Minimum gap between ANY two automated deal posts, so the day's few
        posts spread out instead of landing in a burst. */
-    profileMinGapMinutes: envInt("DEAL_PROFILE_MIN_GAP_MINUTES", 180),
+    profileMinGapMinutes: envInt("DEAL_PROFILE_MIN_GAP_MINUTES", 60),
     /* Global caps on standalone deal posts. */
     maxPostsPerDay: envInt("DEAL_MAX_POSTS_PER_DAY", 3),
     globalCooldownMinutes: envInt("DEAL_GLOBAL_COOLDOWN_MINUTES", 60),
