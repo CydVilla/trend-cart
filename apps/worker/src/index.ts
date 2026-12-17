@@ -128,7 +128,11 @@ async function main(): Promise<void> {
 
   const discoverer = createDiscoverer(discoverStats);
   if (!discoverer) {
-    console.warn("  discovery:        disabled (no Bluesky credentials)");
+    console.warn(
+      config.bot.unsolicitedRepliesEnabled
+        ? "  discovery:        disabled (no Bluesky credentials)"
+        : "  discovery:        disabled (UNSOLICITED_REPLIES_ENABLED=false — mentions only)",
+    );
   }
   const poster = createPoster(posterStats);
   const takedown = createTakedown(takedownStats);

@@ -40,6 +40,17 @@ if (useFakeLlm && !dryRun) {
   dryRun = true;
 }
 
+/* MASTER SWITCH for every reply to a post where nobody asked for the bot:
+   trending-search replies (incl. the PLAYFUL lane) and the daily trending
+   banter. OFF by default (2026-12-17): Bluesky removed the account for
+   unsolicited affiliate-link replies to strangers. While off, discovery stops
+   pulling trending posts, the classifier only sees mentions and operator
+   injections, and any trending/banter reply already queued or approved is
+   skipped before it can post. Mentions (someone tagged the bot) and the
+   operator's own injections still get answered. Deliberately a NEW variable
+   so no existing config var can switch this back on by accident. */
+const unsolicitedRepliesEnabled = envBool("UNSOLICITED_REPLIES_ENABLED", false);
+
 export const config = {
   databaseUrl: requireEnv("DATABASE_URL"),
 
@@ -169,7 +180,9 @@ export const config = {
      it exists to draw people to the bot's deal feed). The bot reads the
      post's top-liked replies to sense the room, then writes its OWN take. */
   banter: {
-    enabled: envBool("BANTER_ENABLED", true),
+    /* Banter replies to strangers' posts, so it also needs
+       UNSOLICITED_REPLIES_ENABLED — BANTER_ENABLED alone can't turn it on. */
+    enabled: unsolicitedRepliesEnabled && envBool("BANTER_ENABLED", false),
     /* Posts per day (DB-derived, restart-proof). */
     perDay: envInt("BANTER_PER_DAY", 1),
     /* LLM judgments per run — how many candidate posts it may consider
@@ -201,6 +214,8 @@ export const config = {
   bot: {
     dryRun,
     replyMode: parseReplyMode(envString("REPLY_MODE", "manual")),
+    /* See the comment on unsolicitedRepliesEnabled above. */
+    unsolicitedRepliesEnabled,
     /* Link-quality floor: a recommended search query below this confidence is
        never linked (the category fallback or a skip happens instead). */
     minLinkConfidence: envInt("MIN_LINK_CONFIDENCE", 75),
@@ -263,6 +278,15 @@ export const config = {
     maxApiCallsPerDay: envInt("DEAL_MAX_API_CALLS_PER_DAY", 4_000),
     /* Minimum gap between posts for the SAME listing (restart-proof). */
     perListingCooldownHours: envInt("DEAL_PER_LISTING_COOLDOWN_HOURS", 168),
+    /* PROFILE-WIDE ceiling across every automated channel (RSS, curator,
+       eBay, Creators API feeds, price watch) on top of each channel's own
+       budget — added 2026-12-17 after the account was removed for posting
+       too much. Rolling 24h; operator "post deal now" posts are exempt. New
+       variable names on purpose, so no existing config var loosens it. */
+    profileMaxPostsPerDay: envInt("DEAL_PROFILE_MAX_POSTS_PER_DAY", 20),
+    /* Minimum gap between ANY two automated deal posts, so the day's few
+       posts spread out instead of landing in a burst. */
+    profileMinGapMinutes: envInt("DEAL_PROFILE_MIN_GAP_MINUTES", 60),
     /* Global caps on standalone deal posts. */
     maxPostsPerDay: envInt("DEAL_MAX_POSTS_PER_DAY", 3),
     globalCooldownMinutes: envInt("DEAL_GLOBAL_COOLDOWN_MINUTES", 60),

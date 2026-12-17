@@ -30,6 +30,7 @@ import {
   type LlmClient,
 } from "@trendcart/shared";
 import { config } from "../config.js";
+import { profileDealSlotOpen } from "./slot.js";
 import { CatalogAuthError, createCatalogClient, type CatalogClient } from "../creators-api.js";
 import { dealVerdictPasses, factCheckDealListing } from "../factcheck.js";
 import { getOperatorFlags } from "../heartbeat.js";
@@ -1071,6 +1072,8 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
       ) {
         return;
       }
+      // Profile-wide ceiling: don't spend a fact check on a deal that couldn't post.
+      if (!(await profileDealSlotOpen(now))) return;
       capacity = Math.min(capacity, 1);
     }
     const stagedBefore = new Date(
@@ -1495,6 +1498,9 @@ export function createDealSuggester(llm: LlmClient | null, stats: DealSuggestSta
               }
               if (sharedUsed >= channel.sharedMaxPostsPerDay || ownUsed >= channel.maxPostsPerDay) {
                 throw new PromotionBlocked("daily_deal_capacity_exhausted", true);
+              }
+              if (!(await profileDealSlotOpen(now, tx))) {
+                throw new PromotionBlocked("profile_deal_budget", true);
               }
             }
 
