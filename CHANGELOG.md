@@ -3,7 +3,7 @@
 Notable changes to TrendCart. Dates are deploy dates; the bot went live on
 2026-07-03. Format loosely follows [Keep a Changelog](https://keepachangelog.com).
 
-## Unreleased — unsolicited replies off
+## Unreleased — unsolicited replies off, fewer deal posts
 
 ### Changed
 - **The bot no longer replies to posts nobody tagged it on.** New switch
@@ -12,7 +12,14 @@ Notable changes to TrendCart. Dates are deploy dates; the bot went live on
   non-mention, non-injected post, and the poster retires queued or approved
   trending and banter replies as SKIPPED before they can post. Banter now
   defaults off and needs this switch too. Mentions and operator injections
-  are answered as before. Deal posts are unchanged.
+  are answered as before.
+- **Far fewer deal posts, spread through the day.** New profile-wide ceiling
+  across every automated deal channel (RSS, curator, eBay, Creators API feeds,
+  price watch): `DEAL_PROFILE_MAX_POSTS_PER_DAY` (default 4 in a rolling 24h)
+  and `DEAL_PROFILE_MIN_GAP_MINUTES` (default 180 between any two posts). The
+  poster enforces it and the queuers check it first, so no READY post waits
+  out the gap. Per-channel caps still apply underneath; "post deal now" is
+  exempt. Price handling is unchanged.
 
 ## Unreleased — gold-label runs and a tighter deal-lane gate
 

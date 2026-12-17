@@ -278,6 +278,15 @@ export const config = {
     maxApiCallsPerDay: envInt("DEAL_MAX_API_CALLS_PER_DAY", 4_000),
     /* Minimum gap between posts for the SAME listing (restart-proof). */
     perListingCooldownHours: envInt("DEAL_PER_LISTING_COOLDOWN_HOURS", 168),
+    /* PROFILE-WIDE ceiling across every automated channel (RSS, curator,
+       eBay, Creators API feeds, price watch) on top of each channel's own
+       budget — added 2026-12-17 after the account was removed for posting
+       too much. Rolling 24h; operator "post deal now" posts are exempt. New
+       variable names on purpose, so no existing config var loosens it. */
+    profileMaxPostsPerDay: envInt("DEAL_PROFILE_MAX_POSTS_PER_DAY", 4),
+    /* Minimum gap between ANY two automated deal posts, so the day's few
+       posts spread out instead of landing in a burst. */
+    profileMinGapMinutes: envInt("DEAL_PROFILE_MIN_GAP_MINUTES", 180),
     /* Global caps on standalone deal posts. */
     maxPostsPerDay: envInt("DEAL_MAX_POSTS_PER_DAY", 3),
     globalCooldownMinutes: envInt("DEAL_GLOBAL_COOLDOWN_MINUTES", 60),

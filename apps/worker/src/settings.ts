@@ -206,6 +206,25 @@ export function buildSettingsSnapshot(): SettingsSnapshot {
 
     // ── Deal channel ────────────────────────────────────────────
     {
+      key: "DEAL_PROFILE_MAX_POSTS_PER_DAY",
+      label: "Deal posts per day, all channels",
+      value: config.deals.profileMaxPostsPerDay,
+      kind: "count",
+      group: "Deal channel",
+      unit: "/day",
+      note: "ceiling over every automated channel; per-channel caps below still apply",
+      inactive: !deals,
+    },
+    {
+      key: "DEAL_PROFILE_MIN_GAP_MINUTES",
+      label: "Gap between any two deal posts",
+      value: config.deals.profileMinGapMinutes,
+      kind: "duration",
+      group: "Deal channel",
+      unit: "min",
+      inactive: !deals,
+    },
+    {
       key: "DEAL_MAX_POSTS_PER_DAY",
       label: "Deal posts per day",
       value: config.deals.maxPostsPerDay,
