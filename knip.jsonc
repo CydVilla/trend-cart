@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  // Codifies the dead-code triage from issues #15 and #18 so repo-janitor's
-  // weekly Knip sweep stops re-flagging deliberate keeps. Anything NOT
+  // Codifies the dead-code triage from issues #15 and #18 so Knip
+  // stops re-flagging deliberate keeps. Anything NOT
   // covered here that Knip reports is a genuinely new finding worth a look.
   //
   // ignoreExportsUsedInFile: most flagged exports are live code that is
