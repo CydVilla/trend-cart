@@ -23,6 +23,7 @@ import {
   noteBlueskyUp,
 } from "../bluesky-health.js";
 import { config } from "../config.js";
+import { profileDealSlotOpen } from "./slot.js";
 import { createCatalogClient, type CatalogClient } from "../creators-api.js";
 import { isPaused } from "../heartbeat.js";
 import { createTrackedLink } from "../tracking.js";
@@ -214,6 +215,8 @@ export function createDealPoster(stats: DealPostStats): DealPoster {
         },
       });
       if (postedToday >= dailyCap) return;
+      // Profile-wide ceiling and gap across all automated channels.
+      if (!(await profileDealSlotOpen())) return;
     }
 
     // CLAIM before any network call — count===1 makes publishing exactly-once.

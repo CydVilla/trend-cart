@@ -17,14 +17,25 @@ export function buildSettingsSnapshot(): SettingsSnapshot {
   const rss = deals && config.deals.suggestions.enabled;
   const productLinks = config.bot.productLinksEnabled;
 
+  const unsolicited = config.bot.unsolicitedRepliesEnabled;
+
   const thresholds: ThresholdEntry[] = [
     // ── Reply volume ────────────────────────────────────────────
+    {
+      key: "UNSOLICITED_REPLIES_ENABLED",
+      label: "Replies to posts nobody tagged the bot on",
+      value: unsolicited,
+      kind: "toggle",
+      group: "Reply volume",
+      note: "off = mentions and your injections only; trending and banter replies never post",
+    },
     {
       key: "MAX_REPLIES_PER_HOUR",
       label: "Replies per hour",
       value: config.bot.maxRepliesPerHour,
       kind: "cap",
       group: "Reply volume",
+      inactive: !unsolicited,
       meter: "repliesLastHour",
       note: "unsolicited only — mentions and your injections are exempt",
     },
@@ -34,6 +45,7 @@ export function buildSettingsSnapshot(): SettingsSnapshot {
       value: config.bot.maxRepliesPerDay,
       kind: "cap",
       group: "Reply volume",
+      inactive: !unsolicited,
       meter: "repliesLastDay",
       note: "unsolicited only; banter has its own budget",
     },
@@ -193,6 +205,25 @@ export function buildSettingsSnapshot(): SettingsSnapshot {
     },
 
     // ── Deal channel ────────────────────────────────────────────
+    {
+      key: "DEAL_PROFILE_MAX_POSTS_PER_DAY",
+      label: "Deal posts per day, all channels",
+      value: config.deals.profileMaxPostsPerDay,
+      kind: "count",
+      group: "Deal channel",
+      unit: "/day",
+      note: "ceiling over every automated channel; per-channel caps below still apply",
+      inactive: !deals,
+    },
+    {
+      key: "DEAL_PROFILE_MIN_GAP_MINUTES",
+      label: "Gap between any two deal posts",
+      value: config.deals.profileMinGapMinutes,
+      kind: "duration",
+      group: "Deal channel",
+      unit: "min",
+      inactive: !deals,
+    },
     {
       key: "DEAL_MAX_POSTS_PER_DAY",
       label: "Deal posts per day",

@@ -113,6 +113,23 @@ export function createPoster(stats: PosterStats): Poster {
       return;
     }
 
+    // Unsolicited replies off: retire any trending/banter reply still waiting
+    // for approval or already approved (queued before the switch flipped, or
+    // approved by hand from the dashboard) so it can never post. Rows stay
+    // in the DB as SKIPPED for the audit trail.
+    if (!config.bot.unsolicitedRepliesEnabled) {
+      const retired = await prisma.botReply.updateMany({
+        where: {
+          status: { in: [ReplyStatus.APPROVED, ReplyStatus.PENDING_APPROVAL] },
+          post: { source: { notIn: ["MANUAL", "MENTION"] } },
+        },
+        data: { status: ReplyStatus.SKIPPED, skipReason: "unsolicited replies are turned off" },
+      });
+      if (retired.count > 0) {
+        console.log(`[poster] skipped ${retired.count} unsolicited replies (switch is off)`);
+      }
+    }
+
     // Operator-provided/solicited replies post first; trending fills in after.
     const attemptDue = { OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }] };
     const candidate =
@@ -125,11 +142,13 @@ export function createPoster(stats: PosterStats): Poster {
         orderBy: { createdAt: "asc" },
         select: { id: true },
       })) ??
-      (await prisma.botReply.findFirst({
-        where: { status: ReplyStatus.APPROVED, ...attemptDue },
-        orderBy: { createdAt: "asc" },
-        select: { id: true },
-      }));
+      (config.bot.unsolicitedRepliesEnabled
+        ? await prisma.botReply.findFirst({
+            where: { status: ReplyStatus.APPROVED, ...attemptDue },
+            orderBy: { createdAt: "asc" },
+            select: { id: true },
+          })
+        : null);
     if (!candidate) return;
 
     // CLAIM before any network call — the count===1 guard makes posting
