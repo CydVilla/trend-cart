@@ -19,9 +19,9 @@
     "prisma": "^6.5.0"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "dotenv-cli": "^8.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.18",
     "typescript": "^5.7.0"
   }
 }
